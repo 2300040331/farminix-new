@@ -6,7 +6,7 @@ import type { ManufacturerConfig, ManufacturerContact } from '../types';
 import { ManufacturerDetails } from '../../components/ManufacturerDetails';
 
 export const ManufacturerManager: React.FC = () => {
-  const { config, updateManufacturer } = useAdminConfig();
+  const { config, updateManufacturer, publishConfig, isSaving, saveError } = useAdminConfig();
   const [formData, setFormData] = useState<ManufacturerConfig>(() => ({
     ...defaultManufacturerConfig,
     ...config.manufacturer,
@@ -16,11 +16,12 @@ export const ManufacturerManager: React.FC = () => {
   }));
   const [saveSuccess, setSaveSuccess] = useState(false);
 
-  const handleSave = (event: React.FormEvent) => {
+  const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
     updateManufacturer({ ...formData, comingSoonMode: false });
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 2500);
+    const published = await publishConfig();
+    setSaveSuccess(published);
+    if (published) setTimeout(() => setSaveSuccess(false), 2500);
   };
 
   const updateContact = (key: 'manufacturedBy' | 'marketedBy', field: keyof ManufacturerContact, value: string) => {
@@ -34,10 +35,11 @@ export const ManufacturerManager: React.FC = () => {
         <h1 className="flex items-center gap-3 text-xl font-black text-slate-900"><Factory className="w-6 h-6 text-[#7C3AED]" />Manufacturer Management</h1>
         <div className="flex gap-3">
           <a href="/manufacturer" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold">Preview Page<ExternalLink className="w-4 h-4" /></a>
-          <button type="submit" className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold cursor-pointer"><Save className="w-4 h-4" />Save Changes</button>
+          <button type="submit" disabled={isSaving} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold cursor-pointer disabled:opacity-60"><Save className="w-4 h-4" />{isSaving ? 'Publishing…' : 'Save & Publish'}</button>
         </div>
       </div>
-      {saveSuccess && <p role="status" className="flex items-center gap-2 p-4 rounded-2xl bg-emerald-50 text-emerald-800 text-sm"><CheckCircle2 className="w-4 h-4" />Manufacturer details saved and published.</p>}
+      {saveError && <p role="alert" className="p-4 rounded-2xl bg-rose-50 text-rose-800 text-sm">{saveError}</p>}
+      {saveSuccess && <p role="status" className="flex items-center gap-2 p-4 rounded-2xl bg-emerald-50 text-emerald-800 text-sm"><CheckCircle2 className="w-4 h-4" />Manufacturer details published to the store.</p>}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {(['manufacturedBy', 'marketedBy'] as const).map(key => (
           <section key={key} className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 space-y-5">

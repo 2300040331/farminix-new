@@ -6,7 +6,7 @@ import { AdminImageUpload } from '../components/AdminImageUpload';
 import type { Category } from '../../types';
 
 export const CategoryManager: React.FC = () => {
-  const { config, updateCategories, updateCategorySection } = useAdminConfig();
+  const { config, updateCategories, updateCategorySection, publishConfig, isSaving, saveError } = useAdminConfig();
   const [sectionConfig, setSectionConfig] = useState(config.categorySection);
   const [categoriesList, setCategoriesList] = useState<Category[]>(config.categories);
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -41,7 +41,7 @@ export const CategoryManager: React.FC = () => {
     const newCategory: Category = {
       id: finalName.toLowerCase().replace(/[^a-z0-9]/g, '') || `cat_${Date.now()}`,
       name: finalName,
-      image: newCatImage.trim() || '/cat_dals.jpg',
+      image: newCatImage.trim(),
       itemCount: Number(newCatItemCount) || 1,
       items: newCatItems.split('\n').map((item) => item.trim()).filter(Boolean),
       enabled: true, // Enabled / Visible by default
@@ -72,10 +72,10 @@ export const CategoryManager: React.FC = () => {
     notifySaved();
   };
 
-  const handleSaveAllChanges = () => {
+  const handleSaveAllChanges = async () => {
     updateCategories(categoriesList);
     updateCategorySection(sectionConfig);
-    notifySaved();
+    if (await publishConfig()) setSavedSuccess(false);
   };
 
   return (
@@ -109,11 +109,12 @@ export const CategoryManager: React.FC = () => {
           </button>
 
           <button
-            onClick={handleSaveAllChanges}
+            onClick={() => void handleSaveAllChanges()}
+            disabled={isSaving}
             className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
           >
             <Check className="w-4 h-4" />
-            <span>Save &amp; Publish</span>
+            <span>{isSaving ? 'Publishing…' : 'Save & Publish'}</span>
           </button>
         </div>
       </div>
@@ -141,9 +142,10 @@ export const CategoryManager: React.FC = () => {
       {savedSuccess && (
         <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-bold flex items-center gap-2 animate-in fade-in duration-200 shadow-2xs">
           <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>All Category Changes Saved &amp; Live on the Main Storefront!</span>
+          <span>Draft saved. Select “Save &amp; Publish” to send it to the live store.</span>
         </div>
       )}
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
       {/* Section 1: Title Configuration */}
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
@@ -380,14 +382,15 @@ export const CategoryManager: React.FC = () => {
         {/* Global Save Changes Bottom Bar */}
         <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-slate-500 font-medium">
-            Every edit, add, hide/show, or deletion updates the live storefront instantly.
+            Edits, new categories, visibility changes, and deletions publish when you select Save &amp; Publish.
           </p>
           <button
-            onClick={handleSaveAllChanges}
+            onClick={() => void handleSaveAllChanges()}
+            disabled={isSaving}
             className="w-full sm:w-auto px-6 py-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-98"
           >
             <Check className="w-4 h-4" />
-            <span>Save &amp; Publish All Category Changes</span>
+            <span>{isSaving ? 'Publishing…' : 'Save & Publish All Category Changes'}</span>
           </button>
         </div>
       </div>

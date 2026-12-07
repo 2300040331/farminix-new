@@ -100,7 +100,7 @@ export const FooterManager: React.FC = () => {
       {savedSuccess && (
         <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-bold flex items-center gap-2 animate-in fade-in duration-200 shadow-2xs">
           <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Footer Changes Saved &amp; Live on the Main Storefront!</span>
+          <span>Draft saved. Select “Save Changes” in the top bar to publish it.</span>
         </div>
       )}
 
@@ -277,7 +277,7 @@ export const FooterManager: React.FC = () => {
       {/* Save Changes Bottom Bar */}
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
         <p className="text-xs text-slate-500 font-medium">
-          Changes saved here are instantly published and visible on the main website footer.
+          Select Save &amp; Publish to publish footer changes to the main website.
         </p>
         <button
           onClick={() => { void handlePublish(); notifySaved(); }}

@@ -18,7 +18,7 @@ import { defaultCartConfig } from '../defaultConfig';
 import type { CartConfig, CartCoupon } from '../types';
 
 export const CartManager: React.FC = () => {
-  const { config, updateCartConfig } = useAdminConfig();
+  const { config, updateCartConfig, publishConfig, isSaving, saveError } = useAdminConfig();
   const initialData: CartConfig = config.cart || defaultCartConfig;
 
   const [formData, setFormData] = useState<CartConfig>(initialData);
@@ -36,8 +36,7 @@ export const CartManager: React.FC = () => {
 
   const handleSave = (dataToSave = formData) => {
     updateCartConfig(dataToSave);
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2500);
+    setSavedSuccess(false);
   };
 
   const handleOpenAddCoupon = () => {
@@ -114,13 +113,14 @@ export const CartManager: React.FC = () => {
         </div>
 
         <button
-          onClick={() => handleSave()}
+          onClick={() => { handleSave(); void publishConfig().then(setSavedSuccess); }}
+          disabled={isSaving}
           className="px-6 py-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-black rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2 active:scale-95"
         >
           {savedSuccess ? (
             <>
               <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-              <span>Changes Saved &amp; Live!</span>
+              <span>Cart settings published to the live store.</span>
             </>
           ) : (
             <>
@@ -137,6 +137,7 @@ export const CartManager: React.FC = () => {
           <span>Cart configuration successfully saved and published!</span>
         </div>
       )}
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
       <div className="admin-panel bg-purple-50 p-5 rounded-2xl border border-purple-100 text-xs text-purple-900 leading-6">Guntur delivery is free within 10 km of the warehouse. Choose a fixed delivery amount or a charge per kilometre, and manage the warehouse pin under Payments &amp; Delivery. Checkout calculates delivery charges from each customer's confirmed pin.</div>
 

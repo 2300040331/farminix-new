@@ -6,7 +6,7 @@ import { AdminImageUpload } from '../components/AdminImageUpload';
 import type { HeaderConfig } from '../types';
 
 export const HeaderManager: React.FC = () => {
-  const { config, updateHeader } = useAdminConfig();
+  const { config, updateHeader, publishConfig, isSaving, saveError } = useAdminConfig();
   const [formData, setFormData] = useState<HeaderConfig>(config.header);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -26,9 +26,9 @@ export const HeaderManager: React.FC = () => {
     notifySaved();
   };
 
-  const handleSaveAllChanges = () => {
+  const handleSaveAllChanges = async () => {
     updateHeader(formData);
-    notifySaved();
+    if (await publishConfig()) setSavedSuccess(false);
   };
 
   return (
@@ -50,11 +50,12 @@ export const HeaderManager: React.FC = () => {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={handleSaveAllChanges}
+            onClick={() => void handleSaveAllChanges()}
+            disabled={isSaving}
             className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
           >
             <Check className="w-4 h-4" />
-            <span>Save &amp; Publish</span>
+            <span>{isSaving ? 'Publishing…' : 'Save & Publish'}</span>
           </button>
         </div>
       </div>
@@ -82,9 +83,11 @@ export const HeaderManager: React.FC = () => {
       {savedSuccess && (
         <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-bold flex items-center gap-2 animate-in fade-in duration-200 shadow-2xs">
           <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Main Header Changes Saved &amp; Live on the Main Storefront!</span>
+          <span>Draft saved. Select “Save &amp; Publish” to send it to the live store.</span>
         </div>
       )}
+
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
       {/* Brand Logo & Header Buttons Configuration */}
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-5">
@@ -127,14 +130,15 @@ export const HeaderManager: React.FC = () => {
         {/* Save Changes Bottom Bar */}
         <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-slate-500 font-medium">
-            Changes saved here update the main storefront navigation and logo in real-time.
+            Changes remain drafts until publishing finishes successfully.
           </p>
           <button
-            onClick={handleSaveAllChanges}
+            onClick={() => void handleSaveAllChanges()}
+            disabled={isSaving}
             className="w-full sm:w-auto px-6 py-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-98"
           >
             <Check className="w-4 h-4" />
-            <span>Save &amp; Publish Header Changes</span>
+            <span>{isSaving ? 'Publishing…' : 'Save & Publish Header Changes'}</span>
           </button>
         </div>
       </div>

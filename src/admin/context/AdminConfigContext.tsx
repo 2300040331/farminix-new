@@ -106,7 +106,6 @@ const sanitizeManufacturer = (raw: any): ManufacturerConfig => {
   const merged = { ...defaultManufacturerConfig, ...(raw || {}) };
   return {
     ...merged,
-    comingSoonMode: false,
     manufacturedBy: { ...defaultManufacturerConfig.manufacturedBy, ...raw?.manufacturedBy },
     marketedBy: { ...defaultManufacturerConfig.marketedBy, ...raw?.marketedBy },
   };
@@ -124,22 +123,14 @@ const sanitizePaymentConfig = (raw: any): CheckoutPaymentConfig => {
 };
 
 const sanitizeAboutPage = (raw: any): AboutPageConfig => {
-  const merged = { ...defaultAboutPageConfig, ...(raw || {}) };
-  if (
-    !merged.headline ||
-    merged.headline.includes('Soil to Soul') ||
-    merged.subheadline?.includes('bridges generational')
-  ) {
-    merged.headline = defaultAboutPageConfig.headline;
-    merged.subheadline = defaultAboutPageConfig.subheadline;
-    merged.tags = defaultAboutPageConfig.tags;
-  }
-  return merged;
+  // Admin content is authoritative. Heuristic cleanup here used to replace
+  // legitimate edits with defaults every time the published config loaded.
+  return { ...defaultAboutPageConfig, ...(raw || {}) };
 };
 
 const sanitizeProducts = (products: any[]): Product[] => {
   if (!Array.isArray(products)) {
-    return defaultSiteConfig.products;
+    return removePlaceholderImages(defaultSiteConfig.products);
   }
   return products.map((prod) => {
     const cleanProd = { ...prod };
@@ -203,7 +194,7 @@ const normalizeCatalogConfig = (config: AdminSiteConfig, source: Partial<AdminSi
   };
   if (sourceVersion >= 4) return mergeVisibilityAndSections(config);
   const existingCategoryIds = new Set((config.categories || []).map((category) => category.id));
-  const defaultProducts = new Map(defaultSiteConfig.products.map((product) => [product.id, product]));
+  const defaultProducts = new Map(defaultSiteConfig.products.map((product) => [product.id, removePlaceholderImages(product)]));
   const productsWithRestoredContent = (config.products || []).map((product) => {
     const saved = product;
     const fallback = defaultProducts.get(product.id);
@@ -317,7 +308,7 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
       const cached = localStorage.getItem(PUBLISHED_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
-        return normalizeCatalogConfig({ ...defaultSiteConfig, ...parsed, products: sanitizeProducts(parsed.products) }, parsed);
+        return normalizeCatalogConfig({ ...defaultSiteConfig, ...parsed, products: sanitizeProducts(removePlaceholderImages(parsed.products)) }, parsed);
       }
     } catch {}
     return defaultSiteConfig;
@@ -416,10 +407,16 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
       if (e.key === PUBLISHED_KEY && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
-          setPublishedConfig((prev) => ({
-            ...prev,
+          const live = normalizeCatalogConfig({
+            ...defaultSiteConfig,
             ...parsed,
-          }));
+            theme: { ...defaultThemeTokens, ...(parsed.theme || {}) },
+            footer: sanitizeFooter(parsed.footer),
+            manufacturer: sanitizeManufacturer(parsed.manufacturer),
+            aboutPage: sanitizeAboutPage(parsed.aboutPage),
+            products: sanitizeProducts(parsed.products),
+          }, parsed);
+          setPublishedConfig(live);
         } catch (err) {
           console.error('Error syncing published config across tabs:', err);
         }

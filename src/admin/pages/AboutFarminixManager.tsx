@@ -15,16 +15,17 @@ import { defaultAboutPageConfig } from '../defaultConfig';
 import type { AboutPageConfig } from '../types';
 
 export const AboutFarminixManager: React.FC = () => {
-  const { config, updateAboutPage } = useAdminConfig();
+  const { config, updateAboutPage, publishConfig, isSaving, saveError } = useAdminConfig();
   const initialData: AboutPageConfig = config.aboutPage || defaultAboutPageConfig;
 
   const [formData, setFormData] = useState<AboutPageConfig>(initialData);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     updateAboutPage(formData);
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2500);
+    const published = await publishConfig();
+    setSavedSuccess(published);
+    if (published) setTimeout(() => setSavedSuccess(false), 2500);
   };
 
   const handleTagChange = (index: number, val: string) => {
@@ -87,18 +88,19 @@ export const AboutFarminixManager: React.FC = () => {
           </a>
 
           <button
-            onClick={handleSave}
+            onClick={() => void handleSave()}
+            disabled={isSaving}
             className="px-6 py-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-black rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2 active:scale-95"
           >
             {savedSuccess ? (
               <>
                 <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                <span>Changes Saved &amp; Live!</span>
+                <span>About page published to the live store.</span>
               </>
             ) : (
               <>
                 <Save className="w-4 h-4" />
-                <span>Save Changes</span>
+                <span>{isSaving ? 'Publishing…' : 'Save & Publish'}</span>
               </>
             )}
           </button>
@@ -111,6 +113,7 @@ export const AboutFarminixManager: React.FC = () => {
           <span>About Farminix content saved! Changes are live on https://farminix.vercel.app/about</span>
         </div>
       )}
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
       {/* ── 1. MAIN HEADLINE & QUALITY BADGES ── */}
       <div className="admin-panel bg-white p-6 sm:p-7 rounded-3xl border border-slate-200 shadow-2xs space-y-4">

@@ -22,7 +22,7 @@ const labelFields: { key: keyof CareersPageConfig; label: string }[] = [
 ];
 
 export const CareersManager: React.FC = () => {
-  const { config, updateCareersPage } = useAdminConfig();
+  const { config, updateCareersPage, publishConfig, isSaving, saveError } = useAdminConfig();
   const [form, setForm] = useState<CareersPageConfig>(config.careersPage || defaultCareersPageConfig);
   const [applications, setApplications] = useState<CareerApplication[]>([]);
   const [saved, setSaved] = useState(false);
@@ -33,7 +33,7 @@ export const CareersManager: React.FC = () => {
   useEffect(() => { loadApplications(); window.addEventListener('farminix-career-application', loadApplications); return () => window.removeEventListener('farminix-career-application', loadApplications); }, []);
 
   const setText = (key: keyof CareersPageConfig, value: string) => setForm((current) => ({ ...current, [key]: value }));
-  const save = () => { updateCareersPage(form); setSaved(true); setTimeout(() => setSaved(false), 2200); };
+  const save = async () => { updateCareersPage(form); const published = await publishConfig(); setSaved(published); if (published) setTimeout(() => setSaved(false), 2200); };
   const removeApplication = (id: string) => {
     if (!confirm('Delete this application permanently?')) return;
     const next = applications.filter((item) => item.id !== id); setApplications(next); localStorage.setItem(CAREER_APPLICATIONS_KEY, JSON.stringify(next));
@@ -43,8 +43,9 @@ export const CareersManager: React.FC = () => {
     <div className="space-y-6 text-left pb-16">
       <div className="admin-page-heading admin-panel flex flex-col sm:flex-row gap-4 sm:items-center justify-between bg-white p-6 rounded-3xl border border-slate-200">
         <div><div className="flex items-center gap-2"><BriefcaseBusiness className="w-5 h-5 text-purple-600" /><h1 className="text-2xl font-black">Careers Page</h1></div><p className="text-xs text-slate-500 mt-1">Edit the Careers page and review genuine applications submitted through the website.</p></div>
-        <div className="flex gap-2"><a href="/careers" target="_blank" rel="noreferrer" className="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold flex items-center gap-2">Preview <ExternalLink className="w-3.5 h-3.5" /></a><button onClick={save} className="px-5 py-2.5 rounded-xl bg-purple-700 text-white text-xs font-black flex items-center gap-2">{saved ? <CheckCircle2 className="w-4 h-4" /> : <Save className="w-4 h-4" />}{saved ? 'Saved & Live' : 'Save Changes'}</button></div>
+        <div className="flex gap-2"><a href="/careers" target="_blank" rel="noreferrer" className="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold flex items-center gap-2">Preview <ExternalLink className="w-3.5 h-3.5" /></a><button disabled={isSaving} onClick={() => void save()} className="px-5 py-2.5 rounded-xl bg-purple-700 text-white text-xs font-black flex items-center gap-2 disabled:opacity-60">{saved ? <CheckCircle2 className="w-4 h-4" /> : <Save className="w-4 h-4" />}{isSaving ? 'Publishing…' : saved ? 'Published' : 'Save & Publish'}</button></div>
       </div>
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 space-y-4">
         <label className="flex items-center justify-between gap-4"><span><strong className="text-sm">Page visibility</strong><span className="block text-xs text-slate-500">Show Careers in the website navigation.</span></span><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} className="w-5 h-5 accent-purple-700" /></label>
