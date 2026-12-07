@@ -388,6 +388,7 @@ export interface ManufacturerConfig {
 }
 
 export interface AboutPageConfig {
+  heroImage?: string;
   headline: string;
   subheadline: string;
   tags: string[];

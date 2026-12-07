@@ -7,17 +7,16 @@ import { AdminVideoUpload } from '../components/AdminVideoUpload';
 import type { FooterConfig } from '../types';
 
 export const FooterManager: React.FC = () => {
-  const { config, updateFooter, updateIntroVideo, publishConfig } = useAdminConfig();
+  const { config, updateFooter, updateIntroVideo, publishConfig, isSaving, saveError } = useAdminConfig();
   const [formData, setFormData] = useState<FooterConfig>(config.footer);
   const [videoData, setVideoData] = useState(config.introVideo);
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState<'draft' | 'published' | false>(false);
 
   const handleUpdateField = (keyofFooter: keyof FooterConfig, value: any) => {
-    // Wait, let's keep name handleUpdateField signature but fix typescript if needed:
     const updated = { ...formData, [keyofFooter]: value };
     setFormData(updated);
     updateFooter({ [keyofFooter]: value });
-    notifySaved();
+    notifySaved('draft');
   };
 
   React.useEffect(() => {
@@ -60,12 +59,14 @@ export const FooterManager: React.FC = () => {
   const handlePublish = async () => {
     updateFooter(formData);
     updateIntroVideo(videoData);
-    await publishConfig();
+    if (await publishConfig()) {
+      notifySaved('published');
+    }
   };
 
-  const notifySaved = () => {
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2000);
+  const notifySaved = (kind: 'draft' | 'published' = 'draft') => {
+    setSavedSuccess(kind);
+    setTimeout(() => setSavedSuccess(false), 2500);
   };
 
   return (
@@ -87,11 +88,12 @@ export const FooterManager: React.FC = () => {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={() => { void handlePublish(); notifySaved(); }}
-            className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
+            onClick={() => void handlePublish()}
+            disabled={isSaving}
+            className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
           >
             <Check className="w-4 h-4" />
-            <span>Save &amp; Publish</span>
+            <span>{isSaving ? 'Publishing…' : 'Save & Publish'}</span>
           </button>
         </div>
       </div>
@@ -100,9 +102,10 @@ export const FooterManager: React.FC = () => {
       {savedSuccess && (
         <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-bold flex items-center gap-2 animate-in fade-in duration-200 shadow-2xs">
           <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Draft saved. Select “Save Changes” in the top bar to publish it.</span>
+          <span>{savedSuccess === 'published' ? 'Footer settings published to the live store!' : 'Draft updated. Click “Save & Publish” to send it to the live store.'}</span>
         </div>
       )}
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
       {/* Brand Bio & Copyright */}
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">

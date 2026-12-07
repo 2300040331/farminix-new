@@ -4,12 +4,16 @@ import { useAdminConfig } from '../context/AdminConfigContext';
 import type { NavItemConfig } from '../types';
 
 export const NavbarManager: React.FC = () => {
-  const { config, updateNavItems } = useAdminConfig();
+  const { config, updateNavItems, publishConfig, isSaving, saveError } = useAdminConfig();
   const [navItems, setNavItems] = useState<NavItemConfig[]>(config.navItems);
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState<'draft' | 'published' | false>(false);
   const [newLabel, setNewLabel] = useState('');
   const [newCatId, setNewCatId] = useState('');
   const [newBadge, setNewBadge] = useState('');
+
+  React.useEffect(() => {
+    setNavItems(config.navItems);
+  }, [config.navItems]);
 
   const handleToggle = (id: string) => {
     const updated = navItems.map((item) => (item.id === id ? { ...item, enabled: !item.enabled } : item));
@@ -62,9 +66,14 @@ export const NavbarManager: React.FC = () => {
     notifySaved();
   };
 
-  const notifySaved = () => {
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2000);
+  const notifySaved = (kind: 'draft' | 'published' = 'draft') => {
+    setSavedSuccess(kind);
+    setTimeout(() => setSavedSuccess(false), 2500);
+  };
+
+  const handlePublish = async () => {
+    updateNavItems(navItems);
+    if (await publishConfig()) notifySaved('published');
   };
 
   return (
@@ -84,13 +93,25 @@ export const NavbarManager: React.FC = () => {
           </p>
         </div>
 
-        {savedSuccess && (
-          <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+        <div className="flex items-center gap-3 flex-wrap">
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => void handlePublish()}
+            className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+          >
             <Check className="w-4 h-4" />
-            <span>Live Saved</span>
-          </span>
-        )}
+            <span>{isSaving ? 'Publishing…' : 'Save & Publish'}</span>
+          </button>
+          {savedSuccess && (
+            <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+              <Check className="w-4 h-4" />
+              <span>{savedSuccess === 'published' ? 'Published live' : 'Draft saved'}</span>
+            </span>
+          )}
+        </div>
       </div>
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
       {/* Add New Nav Item Card */}
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">

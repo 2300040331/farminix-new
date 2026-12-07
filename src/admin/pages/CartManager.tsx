@@ -24,6 +24,10 @@ export const CartManager: React.FC = () => {
   const [formData, setFormData] = useState<CartConfig>(initialData);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
+  React.useEffect(() => {
+    setFormData(config.cart || defaultCartConfig);
+  }, [config.cart]);
+
   // Modal for add/edit coupon
   const [couponModalOpen, setCouponModalOpen] = useState(false);
   const [editingCouponIndex, setEditingCouponIndex] = useState<number | null>(null);

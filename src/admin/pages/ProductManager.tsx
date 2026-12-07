@@ -119,7 +119,7 @@ export const ProductManager: React.FC<{ initialProductId?: string; startAdding?:
     }
   };
 
-  if (isModalOpen) return <ProductContentEditor product={formData} onChange={product => {setFormData(product); if (editingProductId) editProduct(product);}} onBack={() => setIsModalOpen(false)} onSave={handleSave} saving={isSaving} error={saveError}/>;
+  if (isModalOpen) return <ProductContentEditor product={formData} onChange={product => {setFormData(product); if (editingProductId) editProduct(product);}} onBack={() => setIsModalOpen(false)} onSave={handleSave} saving={isSaving} error={saveError} saved={savedSuccess}/>;
 
   return (
     <div className="space-y-6 text-left">
@@ -139,7 +139,20 @@ export const ProductManager: React.FC<{ initialProductId?: string; startAdding?:
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
+          {savedSuccess && (
+            <span className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg font-bold">
+              Catalog published live
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => void publishConfig().then((ok) => { if (ok) { setSavedSuccess(true); setTimeout(() => setSavedSuccess(false), 2500); } })}
+            className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-all cursor-pointer"
+          >
+            {isSaving ? 'Publishing…' : 'Save & Publish'}
+          </button>
           <button
             onClick={handleOpenAddModal}
             className="px-4 py-2.5 bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs rounded-xl flex items-center gap-2 transition-all shadow-md shadow-purple-600/20 cursor-pointer"
@@ -165,7 +178,7 @@ export const ProductManager: React.FC<{ initialProductId?: string; startAdding?:
           </p>
         </div>
         <div className="shrink-0 bg-white border border-purple-200 px-3 py-1.5 rounded-xl font-bold text-slate-700 shadow-2xs">
-          JPG / PNG / WebP (Max 2MB)
+          JPG / PNG / WebP (Auto-optimized up to 15MB)
         </div>
       </div>
 

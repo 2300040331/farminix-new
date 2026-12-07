@@ -4,7 +4,7 @@ import { useAdminConfig } from '../context/AdminConfigContext';
 import type { SocialBlogConfig, SocialBlogEntry } from '../types';
 
 export const SocialBlogManager: React.FC = () => {
-  const { config, updateSocialBlog, publishConfig } = useAdminConfig();
+  const { config, updateSocialBlog, publishConfig, isSaving, saveError } = useAdminConfig();
   const [formData, setFormData] = useState<SocialBlogConfig>(config.socialBlog);
   const [saved, setSaved] = useState(false);
 
@@ -47,9 +47,10 @@ export const SocialBlogManager: React.FC = () => {
           <h1 className="text-xl sm:text-2xl font-black text-slate-900">Instagram &amp; Blog Videos</h1>
           <p className="text-xs text-slate-500 font-medium mt-1">Add a real Instagram post/reel URL or a direct video URL. Entries with the crossed-eye control are hidden from the storefront.</p>
         </div>
-        <button onClick={() => void save()} className="px-5 py-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-2 cursor-pointer"><Check className="w-4 h-4" />Save &amp; Publish</button>
+        <button disabled={isSaving} onClick={() => void save()} className="px-5 py-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-2 cursor-pointer"><Check className="w-4 h-4" />{isSaving ? 'Publishing…' : 'Save & Publish'}</button>
       </div>
 
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
       {saved && <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">Published to the live homepage.</div>}
 
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">

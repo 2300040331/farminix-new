@@ -23,20 +23,62 @@ export const AdminImageUpload: React.FC<AdminImageUploadProps> = ({
   const [showMediaModal, setShowMediaModal] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 2 * 1024 * 1024) {
-      alert('File size exceeds 2MB. Please select a smaller image.');
+  const processImageFile = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      alert('Only image files are allowed!');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      alert('File size exceeds 15MB. Please select a smaller image.');
       return;
     }
 
     const reader = new FileReader();
     reader.onloadend = () => {
-      onChange(reader.result as string);
+      const rawDataUrl = reader.result as string;
+      const shouldOptimize =
+        file.size > 350 * 1024 &&
+        file.type !== 'image/svg+xml' &&
+        file.type !== 'image/gif';
+
+      if (!shouldOptimize) {
+        onChange(rawDataUrl);
+        return;
+      }
+
+      const img = new window.Image();
+      img.onload = () => {
+        const maxDim = 1600;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          onChange(rawDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const targetMime = file.type === 'image/png' ? 'image/webp' : 'image/jpeg';
+        const optimized = canvas.toDataURL(targetMime, 0.85);
+        onChange(optimized.length < rawDataUrl.length ? optimized : rawDataUrl);
+      };
+      img.onerror = () => onChange(rawDataUrl);
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    processImageFile(file);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -53,21 +95,7 @@ export const AdminImageUpload: React.FC<AdminImageUploadProps> = ({
     setIsDragOver(false);
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      alert('Only image files are allowed!');
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      alert('File size exceeds 2MB. Please select a smaller image.');
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      onChange(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    processImageFile(file);
   };
 
   const handleUploadClick = () => {
@@ -139,8 +167,17 @@ export const AdminImageUpload: React.FC<AdminImageUploadProps> = ({
           </div>
 
           <div className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">
-            Drag image here or click to upload (Max 2MB)
+            Drag image here or click to upload (Auto-optimized, max 15MB)
           </div>
+
+          <input
+            type="text"
+            value={value || ''}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="Or paste image URL (/photo.png or https://...)"
+            className="w-full px-2.5 py-1.5 text-[11px] bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-1 focus:ring-purple-500 text-slate-700"
+          />
 
           {value && (
             <button

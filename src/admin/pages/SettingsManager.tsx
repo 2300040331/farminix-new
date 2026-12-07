@@ -12,7 +12,7 @@ import { useAdminConfig } from '../context/AdminConfigContext';
 import type { ThemeTokens } from '../types';
 
 export const SettingsManager: React.FC = () => {
-  const { config, updateTheme, updateAboutPage, resetToDefaults } = useAdminConfig();
+  const { config, updateTheme, updateAboutPage, resetToDefaults, publishConfig, isSaving, saveError } = useAdminConfig();
 
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [themeTokens, setThemeTokens] = useState<ThemeTokens>(config.theme);
@@ -35,7 +35,7 @@ export const SettingsManager: React.FC = () => {
     }
   }, [config.aboutPage, config.theme]);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     updateTheme(themeTokens);
     if (config.aboutPage) {
       updateAboutPage({
@@ -45,8 +45,9 @@ export const SettingsManager: React.FC = () => {
         contactEmail: email,
       });
     }
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2500);
+    const published = await publishConfig();
+    setSavedSuccess(published);
+    if (published) setTimeout(() => setSavedSuccess(false), 2500);
   };
 
   const handleResetDefaults = () => {
@@ -79,13 +80,14 @@ export const SettingsManager: React.FC = () => {
         </div>
 
         <button
-          onClick={handleSave}
-          className="px-6 py-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-black rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2 active:scale-95"
+          onClick={() => void handleSave()}
+          disabled={isSaving}
+          className="px-6 py-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-black rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2 active:scale-95"
         >
           {savedSuccess ? (
             <>
               <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-              <span>Draft Updated</span>
+              <span>Published to Live Store</span>
             </>
           ) : (
             <>
@@ -96,10 +98,11 @@ export const SettingsManager: React.FC = () => {
         </button>
       </div>
 
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
       {savedSuccess && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center gap-3 text-emerald-800 text-xs font-bold animate-in fade-in">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Settings draft updated. Click Save Changes above to publish to all devices.</span>
+          <span>Settings published to the live store!</span>
         </div>
       )}
 

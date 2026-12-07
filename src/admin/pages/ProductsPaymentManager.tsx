@@ -20,7 +20,7 @@ import type { CheckoutPaymentConfig } from '../types';
 type ProductTab = 'catalog' | 'checkout' | 'orders';
 
 export const ProductsPaymentManager: React.FC<{ initialTab?: ProductTab }> = ({ initialTab = 'catalog' }) => {
-  const { config, updateCheckoutPayment, publishConfig } = useAdminConfig();
+  const { config, updateCheckoutPayment, publishConfig, isSaving, saveError } = useAdminConfig();
   const [activeTab, setActiveTab] = useState<ProductTab>(initialTab);
 
   const [checkoutData, setCheckoutData] = useState<CheckoutPaymentConfig>(
@@ -28,6 +28,10 @@ export const ProductsPaymentManager: React.FC<{ initialTab?: ProductTab }> = ({ 
   );
   const [deliveryError, setDeliveryError] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
+
+  React.useEffect(() => {
+    setCheckoutData(config.checkoutPayment || defaultCheckoutPaymentConfig);
+  }, [config.checkoutPayment]);
 
   const handleSaveCheckout = async () => {
     const validationError = deliverySettingsError(checkoutData.deliveryArea);
@@ -133,7 +137,8 @@ export const ProductsPaymentManager: React.FC<{ initialTab?: ProductTab }> = ({ 
 
               <button
                 onClick={handleSaveCheckout}
-                className="px-6 py-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-black rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2 active:scale-95"
+                disabled={isSaving}
+                className="px-6 py-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-black rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2 active:scale-95"
               >
                 {savedSuccess ? (
                   <>
@@ -143,12 +148,13 @@ export const ProductsPaymentManager: React.FC<{ initialTab?: ProductTab }> = ({ 
                 ) : (
                   <>
                     <Save className="w-4 h-4" />
-                    <span>Save Changes</span>
+                    <span>{isSaving ? 'Publishing…' : 'Save Changes'}</span>
                   </>
                 )}
               </button>
             </div>
 
+            {saveError && <p role="alert" className="admin-alert">{saveError}</p>}
             {deliveryError && <p role="alert" className="admin-alert">{deliveryError}</p>}
             <DeliveryAreaEditor value={checkoutData.deliveryArea} onChange={deliveryArea => { const next = { ...checkoutData, deliveryArea }; setCheckoutData(next); updateCheckoutPayment(next); }} />
             {/* Delivery Slots Configuration */}

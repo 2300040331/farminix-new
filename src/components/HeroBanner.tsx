@@ -12,7 +12,7 @@ export function HeroBanner() {
   const slides = (hero.slides ?? (hero.bannerImage ? [{
     id: 'original-banner', image: hero.bannerImage, altText: hero.altText,
     linkUrl: hero.shopNowUrl, buttonText: 'Shop now', enabled: true, legacyHotspots: true,
-  }] : [])).filter((slide) => slide.enabled && slide.image);
+  }] : [])).filter((slide) => slide.enabled && (slide.image || slide.title || slide.description));
   const [index, setIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -39,10 +39,10 @@ export function HeroBanner() {
       {slides.map((slide, slideIndex) => (
         <div key={slide.id} hidden={slideIndex !== active} role="group" aria-roledescription={slides.length > 1 ? 'slide' : undefined} aria-label={slides.length > 1 ? `${slideIndex + 1} of ${slides.length}` : undefined}>
           <div className="home-custom-banner" style={{backgroundColor:slide.backgroundColor || '#f5effa', color:slide.textColor || '#21123e', '--banner-accent':slide.accentColor || '#7622b7'} as CSSProperties}>
-            <img src={slide.image} alt={slide.altText || 'Farminix banner'} loading={slideIndex === 0 ? 'eager' : 'lazy'} />
+            {slide.image && <img src={slide.image} alt={slide.altText || 'Farminix banner'} loading={slideIndex === 0 ? 'eager' : 'lazy'} />}
             {(slide.eyebrow || slide.title || slide.description) && <div className="home-banner-copy">{slide.eyebrow && <span className="home-banner-eyebrow">{slide.eyebrow}</span>}{slide.title && <h1>{slide.title}</h1>}{slide.description && <p>{slide.description}</p>}{slide.linkUrl && slide.buttonText && <button type="button" className="home-banner-action" onClick={() => open(slide.linkUrl)}>{slide.buttonText}<ArrowRight size={20} /></button>}</div>}
             {slide.linkUrl && !slide.buttonText && <button type="button" className="home-banner-hotspot" aria-label={slide.altText || `Open banner ${slideIndex + 1}`} onClick={() => open(slide.linkUrl)} />}
-            {slide.linkUrl && slide.buttonText && !slide.title && <button type="button" className="home-banner-action" onClick={() => open(slide.linkUrl)}>{slide.buttonText}<ArrowRight size={20} /></button>}
+            {slide.linkUrl && slide.buttonText && !(slide.eyebrow || slide.title || slide.description) && <button type="button" className="home-banner-action" onClick={() => open(slide.linkUrl)}>{slide.buttonText}<ArrowRight size={20} /></button>}
           </div>
         </div>
       ))}

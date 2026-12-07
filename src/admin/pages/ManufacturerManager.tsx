@@ -16,6 +16,16 @@ export const ManufacturerManager: React.FC = () => {
   }));
   const [saveSuccess, setSaveSuccess] = useState(false);
 
+  React.useEffect(() => {
+    setFormData({
+      ...defaultManufacturerConfig,
+      ...config.manufacturer,
+      manufacturedBy: config.manufacturer?.manufacturedBy || defaultManufacturerConfig.manufacturedBy,
+      marketedBy: config.manufacturer?.marketedBy || defaultManufacturerConfig.marketedBy,
+      comingSoonMode: false,
+    });
+  }, [config.manufacturer]);
+
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
     updateManufacturer({ ...formData, comingSoonMode: false });
@@ -26,7 +36,11 @@ export const ManufacturerManager: React.FC = () => {
 
   const updateContact = (key: 'manufacturedBy' | 'marketedBy', field: keyof ManufacturerContact, value: string) => {
     setSaveSuccess(false);
-    setFormData(previous => ({ ...previous, [key]: { ...previous[key], [field]: value } }));
+    setFormData(previous => {
+      const next = { ...previous, [key]: { ...previous[key], [field]: value } };
+      updateManufacturer({ ...next, comingSoonMode: false });
+      return next;
+    });
   };
 
   return (

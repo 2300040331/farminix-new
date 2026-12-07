@@ -5,8 +5,8 @@ import { CouponEditor } from './CouponEditor';
 import { Leaf, BarChart3, ClipboardList, ChefHat } from 'lucide-react';
 import { featureIconOptions, normalizeFeatureIcon } from '../../components/ProductFeatureIcon';
 
-export function ProductContentEditor({ product, onChange, onSave, onBack, saving, error }: {
-  product: Product; onChange: (p: Product) => void; onSave: () => Promise<void>; onBack: () => void; saving: boolean; error: string;
+export function ProductContentEditor({ product, onChange, onSave, onBack, saving, error, saved }: {
+  product: Product; onChange: (p: Product) => void; onSave: () => Promise<void>; onBack: () => void; saving: boolean; error: string; saved?: boolean;
 }) {
   const [validation, setValidation] = useState('');
   const tabs = ['Details', 'Images', 'Features', 'Benefits', 'Ingredients', 'Nutrition', 'Specifications', 'Preparation', 'Story', 'FAQs', 'Reviews', 'Coupons'] as const;
@@ -27,6 +27,7 @@ export function ProductContentEditor({ product, onChange, onSave, onBack, saving
   return <div className="space-y-6 text-left pb-12">
     <header className="admin-page-heading flex flex-wrap justify-between gap-4 items-center"><div><button type="button" onClick={onBack} className="text-purple-700">← Back to products</button><h1 className="text-2xl font-bold mt-2">{product.name || 'New product'}</h1><p className="text-sm text-slate-500">Choose a section below to edit. Your changes stay in the draft when you switch sections.</p></div><button type="button" disabled={saving} onClick={() => void save()} className="rounded-xl bg-purple-600 px-5 py-3 font-bold text-white disabled:opacity-50">{saving ? 'Publishing…' : 'Save Changes'}</button></header>
     {(error || validation) && <p role="alert" className="rounded-xl bg-red-50 text-red-700 p-4">{error || validation}</p>}
+    {saved && !error && !validation && <p role="status" className="rounded-xl bg-emerald-50 text-emerald-700 p-4 font-semibold">Product changes published to the live store.</p>}
     <nav role="tablist" aria-label="Product editing sections" className="admin-panel admin-tabs flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
       {tabs.map(label => {
         const id = label.toLowerCase();

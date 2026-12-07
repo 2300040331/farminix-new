@@ -29,9 +29,15 @@ const storePages = [
 ] as const;
 
 const VisibilityManager: React.FC = () => {
-  const { config, updatePageVisibility } = useAdminConfig();
+  const { config, updatePageVisibility, publishConfig, isSaving, saveError } = useAdminConfig();
+  const [saved, setSaved] = useState(false);
   return <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
-    <div><h2 className="text-lg font-black text-slate-900">Store page visibility</h2><p className="mt-1 text-xs text-slate-500">Hide a page from customers. Hidden pages show the unavailable page notice when opened directly.</p></div>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div><h2 className="text-lg font-black text-slate-900">Store page visibility</h2><p className="mt-1 text-xs text-slate-500">Hide a page from customers. Hidden pages show the unavailable page notice when opened directly.</p></div>
+      <button type="button" disabled={isSaving} onClick={() => void publishConfig().then((ok) => { if (ok) { setSaved(true); setTimeout(() => setSaved(false), 2500); } })} className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer">{isSaving ? 'Publishing…' : 'Save & Publish'}</button>
+    </div>
+    {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
+    {saved && <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">Page visibility published to the live store.</div>}
     <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">{storePages.map(([id, label]) => {
       const visible = config.pageVisibility?.[id] !== false;
       return <label key={id} className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 cursor-pointer ${visible ? 'border-slate-200 bg-white' : 'border-slate-200 bg-slate-50 opacity-70'}`}>
@@ -39,7 +45,6 @@ const VisibilityManager: React.FC = () => {
         <span className="flex items-center gap-2 text-xs font-semibold text-slate-500"><input type="checkbox" checked={visible} onChange={(event) => updatePageVisibility({ [id]: event.target.checked })} />{visible ? 'Visible' : 'Hidden'}</span>
       </label>;
     })}</div>
-    <p className="text-[11px] text-slate-400">Use Save Changes in the admin header to publish visibility updates.</p>
   </div>;
 };
 

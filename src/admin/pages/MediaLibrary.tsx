@@ -5,10 +5,11 @@ import { AdminImageUpload } from '../components/AdminImageUpload';
 import type { MediaItem } from '../types';
 
 export const MediaLibrary: React.FC = () => {
-  const { config, addMedia, deleteMedia } = useAdminConfig();
+  const { config, addMedia, deleteMedia, publishConfig, isSaving, saveError } = useAdminConfig();
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [publishedMsg, setPublishedMsg] = useState(false);
 
   // New Upload Form
   const [newMediaName, setNewMediaName] = useState('');
@@ -64,7 +65,18 @@ export const MediaLibrary: React.FC = () => {
             Store and manage product photographs, brand SVGs, category thumbnails, and hero banners.
           </p>
         </div>
+        <button
+          type="button"
+          disabled={isSaving}
+          onClick={() => void publishConfig().then((ok) => { if (ok) { setPublishedMsg(true); setTimeout(() => setPublishedMsg(false), 2500); } })}
+          className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+        >
+          <Check className="w-4 h-4" />
+          <span>{isSaving ? 'Publishing…' : 'Save & Publish'}</span>
+        </button>
       </div>
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
+      {publishedMsg && <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">Media library published to live store.</div>}
 
       {/* Add New Media Form */}
       <form onSubmit={handleAddMedia} className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">

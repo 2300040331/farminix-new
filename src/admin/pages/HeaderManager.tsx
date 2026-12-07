@@ -8,14 +8,14 @@ import type { HeaderConfig } from '../types';
 export const HeaderManager: React.FC = () => {
   const { config, updateHeader, publishConfig, isSaving, saveError } = useAdminConfig();
   const [formData, setFormData] = useState<HeaderConfig>(config.header);
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState<'draft' | 'published' | false>(false);
 
   useEffect(() => {
     setFormData(config.header);
   }, [config.header]);
 
-  const notifySaved = () => {
-    setSavedSuccess(true);
+  const notifySaved = (kind: 'draft' | 'published' = 'draft') => {
+    setSavedSuccess(kind);
     setTimeout(() => setSavedSuccess(false), 2500);
   };
 
@@ -23,12 +23,14 @@ export const HeaderManager: React.FC = () => {
     const updated = { ...formData, [field]: value };
     setFormData(updated);
     updateHeader(updated);
-    notifySaved();
+    notifySaved('draft');
   };
 
   const handleSaveAllChanges = async () => {
     updateHeader(formData);
-    if (await publishConfig()) setSavedSuccess(false);
+    if (await publishConfig()) {
+      notifySaved('published');
+    }
   };
 
   return (
@@ -83,7 +85,7 @@ export const HeaderManager: React.FC = () => {
       {savedSuccess && (
         <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-bold flex items-center gap-2 animate-in fade-in duration-200 shadow-2xs">
           <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Draft saved. Select “Save &amp; Publish” to send it to the live store.</span>
+          <span>{savedSuccess === 'published' ? 'Header settings published to the live store!' : 'Draft updated. Click “Save & Publish” to send it to the live store.'}</span>
         </div>
       )}
 

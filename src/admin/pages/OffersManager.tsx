@@ -4,16 +4,28 @@ import { useAdminConfig } from '../context/AdminConfigContext';
 import type { OffersPageConfig } from '../types';
 
 export const OffersManager: React.FC = () => {
-  const { config, updateOffersPage } = useAdminConfig();
+  const { config, updateOffersPage, publishConfig, isSaving, saveError } = useAdminConfig();
   const [formData, setFormData] = useState<OffersPageConfig>(config.offersPage);
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState<'draft' | 'published' | false>(false);
+
+  React.useEffect(() => {
+    setFormData(config.offersPage);
+  }, [config.offersPage]);
 
   const handleUpdateField = (field: keyof OffersPageConfig, value: any) => {
     const updated = { ...formData, [field]: value };
     setFormData(updated);
     updateOffersPage({ [field]: value });
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2000);
+    setSavedSuccess('draft');
+    setTimeout(() => setSavedSuccess(false), 2500);
+  };
+
+  const handlePublish = async () => {
+    updateOffersPage(formData);
+    if (await publishConfig()) {
+      setSavedSuccess('published');
+      setTimeout(() => setSavedSuccess(false), 2500);
+    }
   };
 
   return (
@@ -33,13 +45,25 @@ export const OffersManager: React.FC = () => {
           </p>
         </div>
 
-        {savedSuccess && (
-          <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+        <div className="flex items-center gap-3 flex-wrap">
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => void handlePublish()}
+            className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+          >
             <Check className="w-4 h-4" />
-            <span>Live Saved</span>
-          </span>
-        )}
+            <span>{isSaving ? 'Publishing…' : 'Save & Publish'}</span>
+          </button>
+          {savedSuccess && (
+            <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+              <Check className="w-4 h-4" />
+              <span>{savedSuccess === 'published' ? 'Published live' : 'Draft saved'}</span>
+            </span>
+          )}
+        </div>
       </div>
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
       {/* Form Settings */}
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">

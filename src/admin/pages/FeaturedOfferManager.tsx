@@ -1,25 +1,37 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Sparkles } from 'lucide-react';
+import { Check, Eye, EyeOff, Sparkles } from 'lucide-react';
 import { useAdminConfig } from '../context/AdminConfigContext';
 import { AdminImageUpload } from '../components/AdminImageUpload';
 import type { FeaturedOfferConfig } from '../types';
 
 export const FeaturedOfferManager: React.FC = () => {
-  const { config, updateFeaturedOffer } = useAdminConfig();
+  const { config, updateFeaturedOffer, publishConfig, isSaving, saveError } = useAdminConfig();
   const [form, setForm] = useState<FeaturedOfferConfig>(config.featuredOffer);
+  const [saved, setSaved] = useState(false);
   useEffect(() => setForm(config.featuredOffer), [config.featuredOffer]);
   const patch = (value: Partial<FeaturedOfferConfig>) => {
     const next = { ...form, ...value };
     setForm(next);
     updateFeaturedOffer(value);
   };
+  const handlePublish = async () => {
+    updateFeaturedOffer(form);
+    const ok = await publishConfig();
+    setSaved(ok);
+    if (ok) setTimeout(() => setSaved(false), 2500);
+  };
   const field = 'w-full h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm';
   const product = config.products.find((item) => item.id === form.productId) || config.products.find((item) => item.id === 'r1');
   return <div className="space-y-6 text-left pb-12">
     <div className="admin-page-heading admin-panel flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs">
       <div><div className="flex items-center gap-2 text-amber-600 font-extrabold text-xs uppercase tracking-wider mb-1"><Sparkles className="w-4 h-4" />Featured product promotion</div><h1 className="text-xl sm:text-2xl font-black text-slate-900">Homepage offer banner</h1><p className="text-xs text-slate-500 mt-1">Edit the image and copy. Price and savings are pulled from the selected product catalog entry.</p></div>
-      <button type="button" onClick={() => patch({ enabled: !form.enabled })} className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 ${form.enabled ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>{form.enabled ? <Eye size={15} /> : <EyeOff size={15} />}{form.enabled ? 'Banner visible' : 'Banner hidden'}</button>
+      <div className="flex items-center gap-2 flex-wrap">
+        <button type="button" onClick={() => patch({ enabled: !form.enabled })} className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 ${form.enabled ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>{form.enabled ? <Eye size={15} /> : <EyeOff size={15} />}{form.enabled ? 'Banner visible' : 'Banner hidden'}</button>
+        <button type="button" disabled={isSaving} onClick={() => void handlePublish()} className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-1.5 cursor-pointer"><Check size={15} />{isSaving ? 'Publishing…' : 'Save & Publish'}</button>
+      </div>
     </div>
+    {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
+    {saved && <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">Featured offer published to the live store.</div>}
     <div className="grid xl:grid-cols-[1fr_1fr] gap-5">
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
         <h2 className="text-sm font-black text-slate-900">Banner content</h2>

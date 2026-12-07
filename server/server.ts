@@ -23,7 +23,20 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = parseInt(process.env.PORT || '5000', 10);
+
+const siteConfigStreams = new Set<Response>();
+const notifySiteConfigUpdated = (revision: number) => {
+  const payload = `event: config-updated\ndata: ${JSON.stringify({ revision, updatedAt: Date.now() })}\n\n`;
+  for (const stream of siteConfigStreams) {
+    try {
+      stream.write(payload);
+    } catch {
+      siteConfigStreams.delete(stream);
+    }
+  }
+};
 const JWT_SECRET = process.env.JWT_SECRET || 'farminix-super-jwt-secret-key-2026';
 const REFRESH_SECRET = process.env.REFRESH_SECRET || 'farminix-super-refresh-secret-2026';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Farminix@2026';
@@ -146,7 +159,7 @@ app.get('/api/health', (_req: Request, res: Response): void => {
 
 // 2.1 Admin Session Check / Get Published Store Config
 app.get('/api/site-config', async (req: Request, res: Response): Promise<void> => {
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
 
   if (req.query.session === '1') {
     const authenticated = verifyAdminSession(req);
@@ -171,9 +184,41 @@ app.get('/api/site-config', async (req: Request, res: Response): Promise<void> =
   }
 });
 
+// 2.1b Real-time Server-Sent Events stream for instant storefront & admin sync
+app.get('/api/site-config/stream', async (req: Request, res: Response): Promise<void> => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  let currentRevision = 0;
+  try {
+    const result = await query('SELECT inventory_revision FROM site_config WHERE key = $1', ['farminix:site-config:v1']);
+    currentRevision = Number(result.rows[0]?.inventory_revision || 0);
+  } catch {}
+
+  siteConfigStreams.add(res);
+  res.write(`event: ready\ndata: ${JSON.stringify({ revision: currentRevision })}\n\n`);
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(': keepalive\n\n');
+    } catch {
+      clearInterval(heartbeat);
+      siteConfigStreams.delete(res);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    siteConfigStreams.delete(res);
+  });
+});
+
 // 2.2 Admin Login
 app.post('/api/site-config', (req: Request, res: Response): void => {
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
 
@@ -187,10 +232,11 @@ app.post('/api/site-config', (req: Request, res: Response): void => {
   const expires = String(Date.now() + 8 * 60 * 60 * 1000);
   const signature = signSession(expires);
   const cookieValue = `${expires}.${signature}`;
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
 
   res.cookie('farminix_admin', cookieValue, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttps,
     sameSite: 'lax',
     maxAge: 8 * 60 * 60 * 1000,
     path: '/',
@@ -200,14 +246,15 @@ app.post('/api/site-config', (req: Request, res: Response): void => {
 });
 
 // 2.3 Admin Logout
-app.delete('/api/site-config', (_req: Request, res: Response): void => {
-  res.clearCookie('farminix_admin', { path: '/' });
+app.delete('/api/site-config', (req: Request, res: Response): void => {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  res.clearCookie('farminix_admin', { path: '/', httpOnly: true, secure: isHttps, sameSite: 'lax' });
   res.json({ authenticated: false });
 });
 
 // 2.4 Publish Store Config (Admin Only)
 app.put('/api/site-config', requireAdmin, async (req: Request, res: Response): Promise<void> => {
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const incomingConfig = req.body?.config;
 
   if (!incomingConfig || !Array.isArray(incomingConfig.products) || !incomingConfig.theme) {
@@ -242,8 +289,11 @@ app.put('/api/site-config', requireAdmin, async (req: Request, res: Response): P
 
       // 2. Sync products table from config.products
       if (Array.isArray(incomingConfig.products)) {
+        const productIds: string[] = [];
         for (const prod of incomingConfig.products) {
           if (!prod.id || !prod.name) continue;
+          const prodId = String(prod.id).slice(0, 100);
+          productIds.push(prodId);
           await client.query(
             `INSERT INTO products (id, name, brand, category, weight, price, old_price, discount_percentage, image_url, description, stock_qty, in_stock, enabled, raw_data, updated_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
@@ -254,40 +304,54 @@ app.put('/api/site-config', requireAdmin, async (req: Request, res: Response): P
                  description = EXCLUDED.description, stock_qty = EXCLUDED.stock_qty,
                  in_stock = EXCLUDED.in_stock, enabled = EXCLUDED.enabled, raw_data = EXCLUDED.raw_data, updated_at = NOW()`,
             [
-              prod.id,
-              prod.name,
-              prod.brand || 'Farminix',
-              prod.category || 'General',
-              prod.weight || '1 unit',
+              prodId,
+              String(prod.name).slice(0, 255),
+              String(prod.brand || 'Farminix').slice(0, 255),
+              String(prod.category || 'General').slice(0, 100),
+              String(prod.weight || '1 unit').slice(0, 50),
               Number(prod.price) || 0,
               prod.oldPrice ? Number(prod.oldPrice) : null,
-              prod.discountPercentage || 0,
-              prod.image || '',
-              prod.description || '',
-              Number(prod.stockCount) || 0,
+              Math.round(Number(prod.discountPercentage) || 0),
+              String(prod.image || ''),
+              String(prod.description || ''),
+              Math.max(0, Math.floor(Number(prod.stockCount) || 0)),
               prod.inStock !== false,
               prod.enabled !== false,
               JSON.stringify(prod),
             ]
           );
         }
+        if (productIds.length > 0) {
+          await client.query('DELETE FROM products WHERE NOT (id = ANY($1::text[]))', [productIds]);
+        } else {
+          await client.query('DELETE FROM products');
+        }
       }
 
       // 3. Sync categories table
       if (Array.isArray(incomingConfig.categories)) {
+        const categoryIds: string[] = [];
         for (const cat of incomingConfig.categories) {
           if (!cat.id || !cat.name) continue;
+          const catId = String(cat.id).slice(0, 100);
+          categoryIds.push(catId);
           await client.query(
             `INSERT INTO categories (id, name, image, item_count, enabled)
              VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (id) DO UPDATE
              SET name = EXCLUDED.name, image = EXCLUDED.image, item_count = EXCLUDED.item_count, enabled = EXCLUDED.enabled`,
-            [cat.id, cat.name, cat.image || '', cat.itemCount || 0, cat.enabled !== false]
+            [catId, String(cat.name).slice(0, 255), String(cat.image || ''), Math.max(0, Math.floor(Number(cat.itemCount) || 0)), cat.enabled !== false]
           );
+        }
+        if (categoryIds.length > 0) {
+          await client.query('DELETE FROM categories WHERE NOT (id = ANY($1::text[]))', [categoryIds]);
+        } else {
+          await client.query('DELETE FROM categories');
         }
       }
     });
 
+    notifySiteConfigUpdated(newRevision);
     res.json({ config: sanitizedConfig });
   } catch (error: any) {
     console.error('[PUT /api/site-config error]:', error);
@@ -545,6 +609,7 @@ app.post('/api/site-config/orders', requireCustomer, async (req: Request, res: R
     };
 
     // Execute atomic transaction: decrement stock, save order, save line items
+    let updatedRevision = 0;
     await transaction(async (client) => {
       // 1. Decrement product stock in products table
       for (const [prodId, qty] of requestedQuantities.entries()) {
@@ -570,6 +635,7 @@ app.post('/api/site-config/orders', requireCustomer, async (req: Request, res: R
 
       const nextRev = (Number(configResult.rows[0].inventory_revision) || 0) + 1;
       config.inventoryRevision = nextRev;
+      updatedRevision = nextRev;
 
       await client.query(
         `UPDATE site_config SET config = $1, inventory_revision = $2, updated_at = NOW() WHERE key = $3`,
@@ -611,6 +677,7 @@ app.post('/api/site-config/orders', requireCustomer, async (req: Request, res: R
       }
     });
 
+    if (updatedRevision > 0) notifySiteConfigUpdated(updatedRevision);
     res.status(201).json({ order: newOrder });
   } catch (error: any) {
     console.error('[POST /api/site-config/orders error]:', error);

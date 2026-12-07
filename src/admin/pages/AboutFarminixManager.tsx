@@ -1,5 +1,5 @@
 import { AdminSymbol } from '../components/AdminSymbol';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Heart,
   Save,
@@ -11,6 +11,7 @@ import {
   Leaf,
 } from 'lucide-react';
 import { useAdminConfig } from '../context/AdminConfigContext';
+import { AdminImageUpload } from '../components/AdminImageUpload';
 import { defaultAboutPageConfig } from '../defaultConfig';
 import type { AboutPageConfig } from '../types';
 
@@ -20,6 +21,18 @@ export const AboutFarminixManager: React.FC = () => {
 
   const [formData, setFormData] = useState<AboutPageConfig>(initialData);
   const [savedSuccess, setSavedSuccess] = useState(false);
+
+  useEffect(() => {
+    setFormData(config.aboutPage || defaultAboutPageConfig);
+  }, [config.aboutPage]);
+
+  const setDraft = (updater: AboutPageConfig | ((prev: AboutPageConfig) => AboutPageConfig)) => {
+    setFormData((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      updateAboutPage(next);
+      return next;
+    });
+  };
 
   const handleSave = async () => {
     updateAboutPage(formData);
@@ -31,21 +44,21 @@ export const AboutFarminixManager: React.FC = () => {
   const handleTagChange = (index: number, val: string) => {
     const updated = [...formData.tags];
     updated[index] = val;
-    setFormData({ ...formData, tags: updated });
+    setDraft({ ...formData, tags: updated });
   };
 
   const handleAddTag = () => {
-    setFormData({ ...formData, tags: [...formData.tags, 'New Quality Badge'] });
+    setDraft({ ...formData, tags: [...formData.tags, 'New Quality Badge'] });
   };
 
   const handleRemoveTag = (index: number) => {
-    setFormData({ ...formData, tags: formData.tags.filter((_, i) => i !== index) });
+    setDraft({ ...formData, tags: formData.tags.filter((_, i) => i !== index) });
   };
 
   const handleStepChange = (index: number, field: 'step' | 'title' | 'desc', val: string) => {
     const updated = [...formData.processSteps];
     updated[index] = { ...updated[index], [field]: val };
-    setFormData({ ...formData, processSteps: updated });
+    setDraft({ ...formData, processSteps: updated });
   };
 
   const handlePillarChange = (
@@ -55,7 +68,7 @@ export const AboutFarminixManager: React.FC = () => {
   ) => {
     const updated = [...formData.philosophyPillars];
     updated[index] = { ...updated[index], [field]: val };
-    setFormData({ ...formData, philosophyPillars: updated });
+    setDraft({ ...formData, philosophyPillars: updated });
   };
 
   return (
@@ -110,7 +123,7 @@ export const AboutFarminixManager: React.FC = () => {
       {savedSuccess && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center gap-3 text-emerald-800 text-xs font-bold animate-in fade-in">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>About Farminix content saved! Changes are live on https://farminix.vercel.app/about</span>
+          <span>About Farminix content published! Changes are live on /about.</span>
         </div>
       )}
       {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
@@ -128,7 +141,7 @@ export const AboutFarminixManager: React.FC = () => {
             <input
               type="text"
               value={formData.headline}
-              onChange={(e) => setFormData({ ...formData, headline: e.target.value })}
+              onChange={(e) => setDraft({ ...formData, headline: e.target.value })}
               className="w-full mt-1 p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-extrabold focus:border-[#7C3AED] focus:bg-white focus:outline-none"
               placeholder="About Farminix. Authentic Everyday Staples."
             />
@@ -139,8 +152,17 @@ export const AboutFarminixManager: React.FC = () => {
             <textarea
               rows={2}
               value={formData.subheadline}
-              onChange={(e) => setFormData({ ...formData, subheadline: e.target.value })}
+              onChange={(e) => setDraft({ ...formData, subheadline: e.target.value })}
               className="w-full mt-1 p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:border-[#7C3AED] focus:bg-white focus:outline-none leading-relaxed"
+            />
+          </div>
+
+          <div>
+            <AdminImageUpload
+              label="Featured About Page Photo"
+              value={formData.heroImage || '/farminix_rice_front.png'}
+              onChange={(url) => setDraft({ ...formData, heroImage: url })}
+              aspectRatio="square"
             />
           </div>
 

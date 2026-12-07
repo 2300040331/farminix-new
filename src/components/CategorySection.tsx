@@ -31,6 +31,7 @@ export const CategorySection: React.FC = () => {
   }, [paused, categories.length]);
 
   if (catSection?.enabled === false) return null;
+  if (!configured.length && (publishedConfig.categories?.length ?? 0) > 0) return null;
   const move = (amount: number) => { lastMotion.current = Date.now(); setActive((index) => (index + amount + categories.length) % categories.length); };
   const finishDrag = (clientX: number) => {
     if (pointerStart.current === null) return;

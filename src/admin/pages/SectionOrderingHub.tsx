@@ -15,9 +15,20 @@ import { defaultSiteConfig } from '../defaultConfig';
 export const SectionOrderingHub: React.FC<{ onNavigateToSection: (id: string) => void }> = ({
   onNavigateToSection,
 }) => {
-  const { config, updateSectionOrder } = useAdminConfig();
+  const { config, updateSectionOrder, publishConfig, isSaving, saveError } = useAdminConfig();
   const [sections, setSections] = useState<SectionOrderItem[]>(config.sectionOrder);
   const [successMsg, setSuccessMsg] = useState('');
+
+  React.useEffect(() => {
+    setSections(config.sectionOrder);
+  }, [config.sectionOrder]);
+
+  const handlePublish = async () => {
+    updateSectionOrder(sections);
+    if (await publishConfig()) {
+      showNotice('Layout published to the live store!');
+    }
+  };
 
   const handleToggle = (id: string) => {
     const updated = sections.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s));
@@ -71,13 +82,22 @@ export const SectionOrderingHub: React.FC<{ onNavigateToSection: (id: string) =>
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <button
             onClick={handleReset}
             className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset Default Order</span>
+          </button>
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => void handlePublish()}
+            className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+          >
+            <Check className="w-4 h-4" />
+            <span>{isSaving ? 'Publishing…' : 'Save & Publish'}</span>
           </button>
           {successMsg && (
             <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
@@ -87,6 +107,7 @@ export const SectionOrderingHub: React.FC<{ onNavigateToSection: (id: string) =>
           )}
         </div>
       </div>
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
       {/* Sections List */}
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-3">

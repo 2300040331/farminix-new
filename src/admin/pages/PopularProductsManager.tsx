@@ -7,7 +7,7 @@ export const PopularProductsManager: React.FC = () => {
   const { config, updatePopularProducts, publishConfig, isSaving, saveError } = useAdminConfig();
   const [formData, setFormData] = useState<PopularProductsConfig>(config.popularProducts);
   const [selectedToAdd, setSelectedToAdd] = useState('');
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState<'draft' | 'published' | false>(false);
 
   React.useEffect(() => {
     setFormData(config.popularProducts);
@@ -17,7 +17,7 @@ export const PopularProductsManager: React.FC = () => {
     const updated = { ...formData, [field]: value };
     setFormData(updated);
     updatePopularProducts(updated);
-    notifySaved();
+    notifySaved('draft');
   };
 
   const handleAddProduct = () => {
@@ -45,9 +45,9 @@ export const PopularProductsManager: React.FC = () => {
     handleUpdateField('featuredProductIds', copy);
   };
 
-  const notifySaved = () => {
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2000);
+  const notifySaved = (kind: 'draft' | 'published' = 'draft') => {
+    setSavedSuccess(kind);
+    setTimeout(() => setSavedSuccess(false), 2500);
   };
 
   return (
@@ -82,7 +82,7 @@ export const PopularProductsManager: React.FC = () => {
           <button
             onClick={() => {
               updatePopularProducts(formData);
-              void publishConfig().then(published => { if (published) setSavedSuccess(false); });
+              void publishConfig().then(published => { if (published) notifySaved('published'); });
             }}
             disabled={isSaving}
             className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
@@ -97,7 +97,7 @@ export const PopularProductsManager: React.FC = () => {
       {savedSuccess && (
         <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-bold flex items-center gap-2 animate-in fade-in duration-200 shadow-2xs">
           <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Draft saved. Select “Save &amp; Publish” to send it to the live store.</span>
+          <span>{savedSuccess === 'published' ? 'Popular Today section published to the live store!' : 'Draft saved. Select “Save & Publish” to send it to the live store.'}</span>
         </div>
       )}
 
@@ -227,7 +227,7 @@ export const PopularProductsManager: React.FC = () => {
           <button
             onClick={() => {
               updatePopularProducts(formData);
-              void publishConfig().then(published => { if (published) setSavedSuccess(false); });
+              void publishConfig().then(published => { if (published) notifySaved(); });
             }}
             disabled={isSaving}
             className="w-full sm:w-auto px-6 py-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-98"

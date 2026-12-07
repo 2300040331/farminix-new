@@ -9,7 +9,12 @@ export const CategoryManager: React.FC = () => {
   const { config, updateCategories, updateCategorySection, publishConfig, isSaving, saveError } = useAdminConfig();
   const [sectionConfig, setSectionConfig] = useState(config.categorySection);
   const [categoriesList, setCategoriesList] = useState<Category[]>(config.categories);
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState<'draft' | 'published' | false>(false);
+
+  React.useEffect(() => {
+    setSectionConfig(config.categorySection);
+    setCategoriesList(config.categories);
+  }, [config.categorySection, config.categories]);
 
   // New category form
   const [newCatName, setNewCatName] = useState('');
@@ -17,8 +22,8 @@ export const CategoryManager: React.FC = () => {
   const [newCatItemCount, setNewCatItemCount] = useState(30);
   const [newCatItems, setNewCatItems] = useState('');
 
-  const notifySaved = () => {
-    setSavedSuccess(true);
+  const notifySaved = (kind: 'draft' | 'published' = 'draft') => {
+    setSavedSuccess(kind);
     setTimeout(() => setSavedSuccess(false), 2500);
   };
 
@@ -75,7 +80,9 @@ export const CategoryManager: React.FC = () => {
   const handleSaveAllChanges = async () => {
     updateCategories(categoriesList);
     updateCategorySection(sectionConfig);
-    if (await publishConfig()) setSavedSuccess(false);
+    if (await publishConfig()) {
+      notifySaved('published');
+    }
   };
 
   return (
@@ -134,7 +141,7 @@ export const CategoryManager: React.FC = () => {
           </p>
         </div>
         <div className="shrink-0 bg-white border border-purple-200 px-3 py-1.5 rounded-xl font-bold text-slate-700 shadow-2xs">
-          JPG / PNG / WebP (Max 2MB)
+          JPG / PNG / WebP (Auto-optimized up to 15MB)
         </div>
       </div>
 
@@ -142,7 +149,7 @@ export const CategoryManager: React.FC = () => {
       {savedSuccess && (
         <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-bold flex items-center gap-2 animate-in fade-in duration-200 shadow-2xs">
           <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Draft saved. Select “Save &amp; Publish” to send it to the live store.</span>
+          <span>{savedSuccess === 'published' ? 'Category changes published to the live store!' : 'Draft saved. Select “Save & Publish” to send it to the live store.'}</span>
         </div>
       )}
       {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}

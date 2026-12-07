@@ -31,8 +31,16 @@ export const CareersManager: React.FC = () => {
     try { const data = JSON.parse(localStorage.getItem(CAREER_APPLICATIONS_KEY) || '[]'); setApplications(Array.isArray(data) ? data : []); } catch { setApplications([]); }
   };
   useEffect(() => { loadApplications(); window.addEventListener('farminix-career-application', loadApplications); return () => window.removeEventListener('farminix-career-application', loadApplications); }, []);
+  useEffect(() => { setForm(config.careersPage || defaultCareersPageConfig); }, [config.careersPage]);
 
-  const setText = (key: keyof CareersPageConfig, value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const updateCareersDraft = (updater: (current: CareersPageConfig) => CareersPageConfig) => {
+    setForm((current) => {
+      const next = updater(current);
+      updateCareersPage(next);
+      return next;
+    });
+  };
+  const setText = (key: keyof CareersPageConfig, value: string) => updateCareersDraft((current) => ({ ...current, [key]: value }));
   const save = async () => { updateCareersPage(form); const published = await publishConfig(); setSaved(published); if (published) setTimeout(() => setSaved(false), 2200); };
   const removeApplication = (id: string) => {
     if (!confirm('Delete this application permanently?')) return;

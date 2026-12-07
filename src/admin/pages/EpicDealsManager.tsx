@@ -5,15 +5,19 @@ import { AdminImageUpload } from '../components/AdminImageUpload';
 import type { DealCard } from '../../types';
 
 export const EpicDealsManager: React.FC = () => {
-  const { config, updateEpicDeals } = useAdminConfig();
+  const { config, updateEpicDeals, publishConfig, isSaving, saveError } = useAdminConfig();
   const [formData, setFormData] = useState(config.epicDeals);
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState<'draft' | 'published' | false>(false);
+
+  React.useEffect(() => {
+    setFormData(config.epicDeals);
+  }, [config.epicDeals]);
 
   const handleUpdateField = (field: string, value: any) => {
     const updated = { ...formData, [field]: value };
     setFormData(updated);
     updateEpicDeals({ [field]: value });
-    notifySaved();
+    notifySaved('draft');
   };
 
   const handleUpdateDeal = (id: string, field: keyof DealCard, value: any) => {
@@ -44,9 +48,14 @@ export const EpicDealsManager: React.FC = () => {
     }
   };
 
-  const notifySaved = () => {
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2000);
+  const notifySaved = (kind: 'draft' | 'published' = 'draft') => {
+    setSavedSuccess(kind);
+    setTimeout(() => setSavedSuccess(false), 2500);
+  };
+
+  const handlePublish = async () => {
+    updateEpicDeals(formData);
+    if (await publishConfig()) notifySaved('published');
   };
 
   return (
@@ -66,7 +75,7 @@ export const EpicDealsManager: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <button
             onClick={() => handleUpdateField('enabled', !formData.enabled)}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
@@ -78,14 +87,24 @@ export const EpicDealsManager: React.FC = () => {
             {formData.enabled ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
             <span>{formData.enabled ? 'Deals Active' : 'Deals Hidden'}</span>
           </button>
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => void handlePublish()}
+            className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+          >
+            <Check className="w-4 h-4" />
+            <span>{isSaving ? 'Publishing…' : 'Save & Publish'}</span>
+          </button>
           {savedSuccess && (
             <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
               <Check className="w-4 h-4" />
-              <span>Live Saved</span>
+              <span>{savedSuccess === 'published' ? 'Published live' : 'Draft saved'}</span>
             </span>
           )}
         </div>
       </div>
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
       {/* 3D Header Customizer */}
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">

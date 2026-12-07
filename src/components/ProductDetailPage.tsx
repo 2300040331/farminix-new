@@ -222,7 +222,7 @@ export const ProductDetailPage: React.FC = () => {
   const isWishlisted = wishlist.includes(product.id);
 
   // Gallery Images
-  const gallery = [product.image, ...(product.galleryImages || [])];
+  const gallery = [product.image, ...(product.galleryImages || [])].filter(Boolean);
 
   // Product sections use only the saved product content.
   const highlights = (product.highlights || []).filter(h => h.title.trim() && h.desc.trim());

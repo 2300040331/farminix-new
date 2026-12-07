@@ -53,6 +53,7 @@ interface AdminContextType {
   isSaving: boolean;
   saveError: string;
   saveSuccess: boolean;
+  connectionStatus: 'connected' | 'reconnecting';
   adminLogout: () => void;
   publishConfig: () => Promise<boolean>;
   discardDraft: () => void;
@@ -176,11 +177,19 @@ const normalizeCatalogConfig = (config: AdminSiteConfig, source: Partial<AdminSi
       ? migratedSections.length + 1
       : migratedSections.length ? Math.max(...migratedSections.map((section) => section.order || 0)) + 1 : 1;
     const removeOldSampleReviews = (source.homepageSectionsVersion || 0) < 4;
+    const seedDefaultSocialReel = (source.homepageSectionsVersion || 0) < 5;
     const realRiceReviews = defaultSiteConfig.products.find((product) => product.id === 'r1')?.reviewsList || [];
+    const currentSocialEntries = Array.isArray(value.socialBlog?.entries) ? value.socialBlog.entries : [];
+    const migratedSocialBlog = {
+      ...defaultSocialBlogConfig,
+      ...(value.socialBlog || {}),
+      enabled: restoreSocialBlog ? true : (value.socialBlog?.enabled ?? defaultSocialBlogConfig.enabled),
+      entries: seedDefaultSocialReel && currentSocialEntries.length === 0 ? defaultSocialBlogConfig.entries : currentSocialEntries,
+    };
     return {
       ...value,
-      homepageSectionsVersion: 4,
-      socialBlog: restoreSocialBlog ? { ...value.socialBlog, enabled: true } : value.socialBlog,
+      homepageSectionsVersion: 5,
+      socialBlog: migratedSocialBlog,
       featuredOffer: { ...defaultSiteConfig.featuredOffer, ...(value.featuredOffer || {}) },
       products: removeOldSampleReviews ? (value.products || []).map((product) => {
         if (product.id !== 'r1') return product;
@@ -294,6 +303,60 @@ const sanitizeFooter = (raw: any): FooterConfig => {
 const removePlaceholderImages = <T,>(value: T): T => JSON.parse(JSON.stringify(value), (_key, item) =>
   typeof item === 'string' && (/^https:\/\/(images\.unsplash\.com|picsum\.photos)\//.test(item) || /^\/prod_(daawat_rice|aashirvaad_atta|fortune_oil|tata_salt)\.jpg$/.test(item)) ? '' : item);
 
+const SYNC_CHANNEL = 'farminix_site_config_sync';
+
+const hydrateSiteConfig = (raw: any): AdminSiteConfig => {
+  const parsed = removePlaceholderImages(raw || {});
+  const navItems = Array.isArray(parsed.navItems)
+    ? ((parsed.homepageSectionsVersion || 0) < 5
+      ? (() => {
+          const ids = new Set(parsed.navItems.map((n: NavItemConfig) => n.id));
+          const miss = defaultSiteConfig.navItems.filter((n) => !ids.has(n.id));
+          return [...parsed.navItems, ...miss];
+        })()
+      : parsed.navItems)
+    : defaultSiteConfig.navItems;
+
+  return normalizeCatalogConfig({
+    ...defaultSiteConfig,
+    ...parsed,
+    products: sanitizeProducts(parsed.products),
+    theme: { ...defaultThemeTokens, ...(parsed.theme || {}) },
+    footer: sanitizeFooter(parsed.footer),
+    socialBlog: {
+      ...defaultSocialBlogConfig,
+      ...(parsed.socialBlog || {}),
+      entries: Array.isArray(parsed.socialBlog?.entries) ? parsed.socialBlog.entries : [],
+    },
+    introVideo: { ...defaultIntroVideoConfig, ...(parsed.introVideo || {}) },
+    header: { ...defaultSiteConfig.header, ...(parsed.header || {}) },
+    manufacturer: sanitizeManufacturer(parsed.manufacturer),
+    aboutPage: sanitizeAboutPage(parsed.aboutPage),
+    careersPage: { ...defaultCareersPageConfig, ...(parsed.careersPage || {}) },
+    cart: { ...defaultCartConfig, ...(parsed.cart || {}) },
+    checkoutPayment: sanitizePaymentConfig(parsed.checkoutPayment),
+    futureArrivals: { ...defaultSiteConfig.futureArrivals, ...(parsed.futureArrivals || {}) },
+    categorySection: { ...defaultSiteConfig.categorySection, ...(parsed.categorySection || {}) },
+    featureStrip: { ...defaultSiteConfig.featureStrip, ...(parsed.featureStrip || {}) },
+    bottomFeatureStrip: { ...defaultSiteConfig.bottomFeatureStrip, ...(parsed.bottomFeatureStrip || {}) },
+    shopNowConfig: { ...defaultSiteConfig.shopNowConfig, ...(parsed.shopNowConfig || {}) },
+    offersPage: { ...defaultSiteConfig.offersPage, ...(parsed.offersPage || {}) },
+    popularProducts: { ...defaultSiteConfig.popularProducts, ...(parsed.popularProducts || {}) },
+    epicDeals: { ...defaultSiteConfig.epicDeals, ...(parsed.epicDeals || {}) },
+    featuredOffer: { ...defaultSiteConfig.featuredOffer, ...(parsed.featuredOffer || {}) },
+    queriesPage: { ...defaultSiteConfig.queriesPage, ...(parsed.queriesPage || {}) },
+    reachOutPage: { ...defaultSiteConfig.reachOutPage, ...(parsed.reachOutPage || {}) },
+    navItems,
+  }, parsed);
+};
+
+const syncSectionToggle = (order: SectionOrderItem[], id: string, name: string, enabled?: boolean): SectionOrderItem[] => {
+  if (enabled === undefined) return order;
+  return order.some((section) => section.id === id)
+    ? order.map((section) => (section.id === id ? { ...section, enabled } : section))
+    : [...order, { id, name, enabled, order: order.length + 1 }];
+};
+
 const publicationSnapshot = (config: AdminSiteConfig) => {
   const { razorpayKeySecret: _privateKey, ...payment } = config.checkoutPayment || {};
   return { ...config, orders: [], users: [], checkoutPayment: payment };
@@ -306,10 +369,7 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [publishedConfig, setPublishedConfig] = useState<AdminSiteConfig>(() => {
     try {
       const cached = localStorage.getItem(PUBLISHED_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        return normalizeCatalogConfig({ ...defaultSiteConfig, ...parsed, products: sanitizeProducts(removePlaceholderImages(parsed.products)) }, parsed);
-      }
+      if (cached) return hydrateSiteConfig(JSON.parse(cached));
     } catch {}
     return defaultSiteConfig;
   });
@@ -318,67 +378,10 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [config, setConfig] = useState<AdminSiteConfig>(() => {
     try {
       const saved = localStorage.getItem(DRAFT_KEY);
-      if (saved) {
-        const parsed = removePlaceholderImages(JSON.parse(saved));
-        return normalizeCatalogConfig({
-          ...defaultSiteConfig,
-          ...parsed,
-          products: sanitizeProducts(parsed.products),
-          theme: { ...defaultThemeTokens, ...(parsed.theme || {}) },
-          footer: sanitizeFooter(parsed.footer),
-          socialBlog: { ...defaultSocialBlogConfig, ...(parsed.socialBlog || {}), entries: Array.isArray(parsed.socialBlog?.entries) && parsed.socialBlog.entries.length > 0 ? parsed.socialBlog.entries : defaultSocialBlogConfig.entries },
-          introVideo: { ...defaultIntroVideoConfig, ...(parsed.introVideo || {}) },
-          header: { ...defaultSiteConfig.header, ...(parsed.header || {}) },
-          manufacturer: sanitizeManufacturer(parsed.manufacturer),
-          aboutPage: sanitizeAboutPage(parsed.aboutPage),
-          careersPage: { ...defaultCareersPageConfig, ...(parsed.careersPage || {}) },
-          cart: { ...defaultCartConfig, ...(parsed.cart || {}) },
-          checkoutPayment: sanitizePaymentConfig(parsed.checkoutPayment),
-          futureArrivals: { ...defaultSiteConfig.futureArrivals, ...(parsed.futureArrivals || {}) },
-          categorySection: { ...defaultSiteConfig.categorySection, ...(parsed.categorySection || {}) },
-          featureStrip: { ...defaultSiteConfig.featureStrip, ...(parsed.featureStrip || {}) },
-          bottomFeatureStrip: { ...defaultSiteConfig.bottomFeatureStrip, ...(parsed.bottomFeatureStrip || {}) },
-          shopNowConfig: { ...defaultSiteConfig.shopNowConfig, ...(parsed.shopNowConfig || {}) },
-          navItems: (() => {
-            const s = parsed.navItems || [];
-            const ids = new Set(s.map((n: NavItemConfig) => n.id));
-            const miss = defaultSiteConfig.navItems.filter((n) => !ids.has(n.id));
-            return [...s, ...miss];
-          })(),
-        }, parsed);
-      }
-      
-      // Fallback to published if no draft exists
+      if (saved) return hydrateSiteConfig(JSON.parse(saved));
+
       const publishedSaved = localStorage.getItem(PUBLISHED_KEY);
-      if (publishedSaved) {
-        const parsed = removePlaceholderImages(JSON.parse(publishedSaved));
-        return normalizeCatalogConfig({
-          ...defaultSiteConfig,
-          ...parsed,
-          products: sanitizeProducts(parsed.products),
-          theme: { ...defaultThemeTokens, ...(parsed.theme || {}) },
-          footer: sanitizeFooter(parsed.footer),
-          socialBlog: { ...defaultSocialBlogConfig, ...(parsed.socialBlog || {}), entries: Array.isArray(parsed.socialBlog?.entries) && parsed.socialBlog.entries.length > 0 ? parsed.socialBlog.entries : defaultSocialBlogConfig.entries },
-          introVideo: { ...defaultIntroVideoConfig, ...(parsed.introVideo || {}) },
-          header: { ...defaultSiteConfig.header, ...(parsed.header || {}) },
-          manufacturer: sanitizeManufacturer(parsed.manufacturer),
-          aboutPage: sanitizeAboutPage(parsed.aboutPage),
-          careersPage: { ...defaultCareersPageConfig, ...(parsed.careersPage || {}) },
-          cart: { ...defaultCartConfig, ...(parsed.cart || {}) },
-          checkoutPayment: { ...defaultCheckoutPaymentConfig, ...(parsed.checkoutPayment || {}) },
-          futureArrivals: { ...defaultSiteConfig.futureArrivals, ...(parsed.futureArrivals || {}) },
-          categorySection: { ...defaultSiteConfig.categorySection, ...(parsed.categorySection || {}) },
-          featureStrip: { ...defaultSiteConfig.featureStrip, ...(parsed.featureStrip || {}) },
-          bottomFeatureStrip: { ...defaultSiteConfig.bottomFeatureStrip, ...(parsed.bottomFeatureStrip || {}) },
-          shopNowConfig: { ...defaultSiteConfig.shopNowConfig, ...(parsed.shopNowConfig || {}) },
-          navItems: (() => {
-            const s = parsed.navItems || [];
-            const ids = new Set(s.map((n: NavItemConfig) => n.id));
-            const miss = defaultSiteConfig.navItems.filter((n) => !ids.has(n.id));
-            return [...s, ...miss];
-          })(),
-        }, parsed);
-      }
+      if (publishedSaved) return hydrateSiteConfig(JSON.parse(publishedSaved));
     } catch (e) {
       console.warn('Failed to parse draft admin config, using defaults', e);
     }
@@ -386,13 +389,6 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
   });
 
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
-  useEffect(() => {
-    void fetch('/api/site-config?session=1', { credentials: 'same-origin', cache: 'no-store' })
-      .then(response => response.ok ? response.json() : { authenticated: false })
-      .then(data => setIsAdminLoggedIn(data.authenticated === true))
-      .catch(() => setIsAdminLoggedIn(false));
-  }, []);
-
   const [hasChanges, setHasChanges] = useState<boolean>(() => {
     const draft = localStorage.getItem(DRAFT_KEY);
     const pub = localStorage.getItem(PUBLISHED_KEY);
@@ -401,39 +397,97 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
     try { return JSON.stringify(publicationSnapshot(JSON.parse(draft))) !== JSON.stringify(publicationSnapshot(JSON.parse(pub))); } catch { return true; }
   });
 
-  // Cross-tab real-time synchronization
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<'connected' | 'reconnecting'>('connected');
+  const draftRef = useRef(config);
+  const dirtyRef = useRef(hasChanges);
+  const savingRef = useRef(false);
+  const publishVersion = useRef(0);
+  const successTimerRef = useRef<number | undefined>(undefined);
+  const channelRef = useRef<BroadcastChannel | null>(null);
+
+  const checkAdminSession = () => {
+    void fetch('/api/site-config?session=1', { credentials: 'same-origin', cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : { authenticated: false }))
+      .then((data) => setIsAdminLoggedIn(data.authenticated === true))
+      .catch(() => {});
+  };
+
   useEffect(() => {
+    checkAdminSession();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') checkAdminSession();
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, []);
+
+  const applyPublishedUpdate = (rawConfig: any, forceReplaceDraft = false) => {
+    const live = hydrateSiteConfig(rawConfig);
+    setPublishedConfig(live);
+    try { localStorage.setItem(PUBLISHED_KEY, JSON.stringify(live)); } catch {}
+    if (!dirtyRef.current || forceReplaceDraft) {
+      draftRef.current = live;
+      setConfig(live);
+      if (forceReplaceDraft) {
+        dirtyRef.current = false;
+        setHasChanges(false);
+      }
+      try { localStorage.setItem(DRAFT_KEY, JSON.stringify(live)); } catch {}
+    }
+    setConnectionStatus('connected');
+    setSaveError('');
+    return live;
+  };
+
+  // Cross-tab real-time synchronization via BroadcastChannel + localStorage fallback
+  useEffect(() => {
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(SYNC_CHANNEL);
+      channelRef.current = channel;
+      channel.onmessage = (event) => {
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'published' && msg.config) {
+          applyPublishedUpdate(msg.config);
+        } else if (msg.type === 'auth') {
+          setIsAdminLoggedIn(Boolean(msg.authenticated));
+        }
+      };
+    }
+
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === PUBLISHED_KEY && e.newValue) {
         try {
-          const parsed = JSON.parse(e.newValue);
-          const live = normalizeCatalogConfig({
-            ...defaultSiteConfig,
-            ...parsed,
-            theme: { ...defaultThemeTokens, ...(parsed.theme || {}) },
-            footer: sanitizeFooter(parsed.footer),
-            manufacturer: sanitizeManufacturer(parsed.manufacturer),
-            aboutPage: sanitizeAboutPage(parsed.aboutPage),
-            products: sanitizeProducts(parsed.products),
-          }, parsed);
-          setPublishedConfig(live);
+          applyPublishedUpdate(JSON.parse(e.newValue));
         } catch (err) {
           console.error('Error syncing published config across tabs:', err);
         }
       }
       if (e.key === DRAFT_KEY && e.newValue) {
         try {
-          const parsed = JSON.parse(e.newValue);
+          const parsed = hydrateSiteConfig(JSON.parse(e.newValue));
           draftRef.current = parsed;
           dirtyRef.current = true;
           setConfig(parsed);
           setHasChanges(true);
-        } catch (err) {}
+        } catch {}
       }
     };
 
     window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      channel?.close();
+      channelRef.current = null;
+    };
   }, []);
 
   // Apply theme tokens as CSS custom properties
@@ -441,7 +495,7 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const root = document.documentElement;
     // Storefront uses theme from publishedConfig
     const t = publishedConfig.theme;
-    
+
     root.style.setProperty('--color-primary', t.colorPrimary);
     root.style.setProperty('--color-primary-hover', t.colorPrimaryHover);
     root.style.setProperty('--color-secondary', t.colorSecondary);
@@ -467,54 +521,80 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
     root.style.setProperty('--footer-text', t.footerTextColor);
   }, [publishedConfig.theme]);
 
-
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveError, setSaveError] = useState('');
-  const [saveSuccess, setSaveSuccess] = useState(false);
-  const draftRef = useRef(config);
-  const dirtyRef = useRef(hasChanges);
-  const savingRef = useRef(false);
-  const publishVersion = useRef(0);
-
+  // Real-time SSE stream + fallback polling so changes appear instantaneously everywhere
   useEffect(() => {
     let disposed = false;
+    let consecutiveFailures = 0;
+
     const refresh = async () => {
       const version = publishVersion.current;
       try {
         const response = await fetch('/api/site-config', { cache: 'no-store' });
-
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Unable to load live store.');
         if (disposed || savingRef.current || version !== publishVersion.current) return;
+        consecutiveFailures = 0;
         if (data.config) {
-          const liveRaw = removePlaceholderImages(data.config);
-          const live = normalizeCatalogConfig({ ...defaultSiteConfig, ...liveRaw, footer: sanitizeFooter(liveRaw.footer), introVideo: { ...defaultIntroVideoConfig, ...(liveRaw.introVideo || {}) }, socialBlog: { ...defaultSocialBlogConfig, ...(liveRaw.socialBlog || {}), entries: Array.isArray(liveRaw.socialBlog?.entries) && liveRaw.socialBlog.entries.length > 0 ? liveRaw.socialBlog.entries : defaultSocialBlogConfig.entries }, products: sanitizeProducts(removePlaceholderImages(data.config.products)) }, liveRaw);
-          setPublishedConfig(live);
-          try { localStorage.setItem(PUBLISHED_KEY, JSON.stringify(live)); } catch {}
-          if (!dirtyRef.current) {
-            draftRef.current = live;
-            setConfig(live);
-            try { localStorage.setItem(DRAFT_KEY, JSON.stringify(live)); } catch {}
-          }
+          applyPublishedUpdate(data.config);
+        } else {
+          setConnectionStatus('connected');
+          setSaveError('');
         }
       } catch (error) {
-        if (!disposed) setSaveError(error instanceof Error ? error.message : 'Unable to connect to the live store.');
+        if (disposed) return;
+        consecutiveFailures += 1;
+        setConnectionStatus('reconnecting');
+        if (consecutiveFailures >= 2) {
+          setSaveError(error instanceof Error ? error.message : 'Unable to connect to the live store.');
+        }
       }
     };
+
     void refresh();
-    const timer = window.setInterval(refresh, 15000);
-    window.addEventListener('focus', refresh);
-    return () => { disposed = true; clearInterval(timer); window.removeEventListener('focus', refresh); };
+
+    let source: EventSource | null = null;
+    if (typeof EventSource !== 'undefined') {
+      source = new EventSource('/api/site-config/stream');
+      source.addEventListener('ready', () => {
+        if (!disposed) setConnectionStatus('connected');
+      });
+      source.addEventListener('config-updated', () => {
+        if (!disposed) void refresh();
+      });
+      source.onerror = () => {
+        if (!disposed) setConnectionStatus('reconnecting');
+      };
+    }
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refresh();
+    }, 15000);
+    const onFocus = () => { void refresh(); };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      source?.close();
+    };
   }, []);
 
   // Edits remain drafts until the server confirms publication.
-  const saveConfig = (newConfig: AdminSiteConfig) => {
-    const sanitized = removePlaceholderImages({ ...newConfig, products: sanitizeProducts(newConfig.products) });
+  const saveConfig = (nextOrUpdater: AdminSiteConfig | ((current: AdminSiteConfig) => AdminSiteConfig)) => {
+    const base = draftRef.current;
+    const nextConfig = typeof nextOrUpdater === 'function' ? nextOrUpdater(base) : nextOrUpdater;
+    const sanitized = removePlaceholderImages({ ...nextConfig, products: sanitizeProducts(nextConfig.products) });
     draftRef.current = sanitized;
     dirtyRef.current = true;
     setConfig(sanitized);
     setHasChanges(true);
     setSaveSuccess(false);
+    window.clearTimeout(successTimerRef.current);
     try { localStorage.setItem(DRAFT_KEY, JSON.stringify(sanitized)); } catch {}
   };
 
@@ -525,27 +605,34 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setIsSaving(true);
     setSaveError('');
     setSaveSuccess(false);
+    window.clearTimeout(successTimerRef.current);
     const snapshot = draftRef.current;
     try {
       const response = await fetch('/api/site-config', {
         method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ config: publicationSnapshot(snapshot) }),
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(30000),
       });
       if (response.ok) {
         const data = await response.json();
-        setPublishedConfig(normalizeCatalogConfig({ ...defaultSiteConfig, ...data.config, footer: sanitizeFooter(data.config.footer), introVideo: { ...defaultIntroVideoConfig, ...(data.config.introVideo || {}) }, socialBlog: { ...defaultSocialBlogConfig, ...(data.config.socialBlog || {}), entries: Array.isArray(data.config.socialBlog?.entries) && data.config.socialBlog.entries.length > 0 ? data.config.socialBlog.entries : defaultSocialBlogConfig.entries }, products: sanitizeProducts(data.config.products) }, data.config));
-        try { localStorage.setItem(PUBLISHED_KEY, JSON.stringify(data.config)); } catch {}
+        const changedDuringSave = draftRef.current !== snapshot;
+        applyPublishedUpdate(data.config, !changedDuringSave);
+        try {
+          channelRef.current?.postMessage({ type: 'published', config: data.config });
+        } catch {}
+        dirtyRef.current = changedDuringSave;
+        setHasChanges(changedDuringSave);
+        setSaveSuccess(true);
+        successTimerRef.current = window.setTimeout(() => setSaveSuccess(false), 4000);
+        return true;
       } else {
         const data = await response.json().catch(() => ({}));
-        if (response.status === 401) setIsAdminLoggedIn(false);
+        if (response.status === 401) {
+          setIsAdminLoggedIn(false);
+          try { channelRef.current?.postMessage({ type: 'auth', authenticated: false }); } catch {}
+        }
         throw new Error(data.error || 'Changes could not be published. Please retry.');
       }
-      const changedDuringSave = draftRef.current !== snapshot;
-      dirtyRef.current = changedDuringSave;
-      setHasChanges(changedDuringSave);
-      setSaveSuccess(true);
-      return true;
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Unable to publish changes.');
       setHasChanges(true);
@@ -556,13 +643,14 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const discardDraft = () => {
     try {
       localStorage.setItem(DRAFT_KEY, JSON.stringify(publishedConfig));
-      draftRef.current = publishedConfig;
-      dirtyRef.current = false;
-      setConfig(publishedConfig);
-      setHasChanges(false);
     } catch (e) {
-      console.error('Failed to discard draft config', e);
+      console.error('Failed to persist discarded draft config', e);
     }
+    draftRef.current = publishedConfig;
+    dirtyRef.current = false;
+    setConfig(publishedConfig);
+    setHasChanges(false);
+    setSaveError('');
   };
 
   const adminLogin = async (email: string, password: string): Promise<boolean> => {
@@ -574,26 +662,27 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (!response.ok || !data.authenticated) throw new Error(data.error || 'Unable to sign in to the server. Please retry.');
     setIsAdminLoggedIn(true);
     setSaveError('');
+    try { channelRef.current?.postMessage({ type: 'auth', authenticated: true }); } catch {}
     return true;
   };
 
   const adminLogout = () => {
-    void fetch('/api/site-config', { method: 'DELETE' });
+    void fetch('/api/site-config', { method: 'DELETE', credentials: 'same-origin' });
     setIsAdminLoggedIn(false);
+    try { channelRef.current?.postMessage({ type: 'auth', authenticated: false }); } catch {}
     try { localStorage.removeItem(AUTH_KEY); } catch {}
   };
 
   const updateTheme = (tokens: Partial<ThemeTokens>) => {
-    saveConfig({
-      ...config,
-      theme: { ...config.theme, ...tokens },
-    });
+    saveConfig((current) => ({
+      ...current,
+      theme: { ...current.theme, ...tokens },
+    }));
   };
 
   const updateSectionOrder = (newOrder: SectionOrderItem[]) => {
     const enabled = (id: string, fallback: boolean) => newOrder.find((section) => section.id === id)?.enabled ?? fallback;
-    const current = draftRef.current;
-    saveConfig({
+    saveConfig((current) => ({
       ...current,
       sectionOrder: newOrder,
       hero: { ...current.hero, enabled: enabled('hero', current.hero.enabled) },
@@ -606,11 +695,11 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
       futureArrivals: { ...current.futureArrivals, enabled: enabled('futureArrivals', current.futureArrivals.enabled) },
       bottomFeatureStrip: { ...current.bottomFeatureStrip, enabled: enabled('bottomFeatureStrip', current.bottomFeatureStrip.enabled) },
       featuredOffer: { ...current.featuredOffer, enabled: enabled('featuredOffer', current.featuredOffer.enabled) },
-    });
+    }));
   };
 
   const updatePageVisibility = (visibility: StorePageVisibility) => {
-    saveConfig({ ...draftRef.current, pageVisibility: { ...draftRef.current.pageVisibility, ...visibility } });
+    saveConfig((current) => ({ ...current, pageVisibility: { ...current.pageVisibility, ...visibility } }));
   };
 
   const toggleSection = (id: string, enabled: boolean) => {
@@ -619,174 +708,201 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const updateTopOfferBar = (cfg: Partial<TopOfferBarConfig>) => {
-    saveConfig({ ...config, topOfferBar: { ...config.topOfferBar, ...cfg } });
+    saveConfig((current) => ({ ...current, topOfferBar: { ...current.topOfferBar, ...cfg } }));
   };
 
   const updateHeader = (cfg: Partial<HeaderConfig>) => {
-    saveConfig({ ...config, header: { ...config.header, ...cfg } });
+    saveConfig((current) => ({ ...current, header: { ...current.header, ...cfg } }));
   };
 
   const updateNavItems = (items: NavItemConfig[]) => {
-    saveConfig({ ...config, navItems: items });
+    saveConfig((current) => ({ ...current, navItems: items }));
   };
 
-  const updateReachOutPage = (reachOutPage: ReachOutPageConfig) => saveConfig({ ...draftRef.current, reachOutPage });
+  const updateReachOutPage = (reachOutPage: ReachOutPageConfig) => saveConfig((current) => ({ ...current, reachOutPage }));
 
-  const updateQueriesPage = (queriesPage: QueriesPageConfig) => saveConfig({ ...draftRef.current, queriesPage });
+  const updateQueriesPage = (queriesPage: QueriesPageConfig) => saveConfig((current) => ({ ...current, queriesPage }));
 
   const updateHero = (cfg: Partial<HeroConfig>) => {
-    let updatedSectionOrder = config.sectionOrder;
-    if (cfg.enabled !== undefined) {
-      updatedSectionOrder = config.sectionOrder.map((s) =>
-        s.id === 'hero' ? { ...s, enabled: cfg.enabled! } : s
-      );
-    }
-    saveConfig({ ...config, hero: { ...config.hero, ...cfg }, sectionOrder: updatedSectionOrder });
+    saveConfig((current) => ({
+      ...current,
+      hero: { ...current.hero, ...cfg },
+      sectionOrder: syncSectionToggle(current.sectionOrder, 'hero', 'Hero Banner', cfg.enabled),
+    }));
   };
 
   const updateBrandMarquee = (cfg: Partial<BrandMarqueeConfig>) => {
-    saveConfig({ ...config, brandMarquee: { ...config.brandMarquee, ...cfg } });
+    saveConfig((current) => ({
+      ...current,
+      brandMarquee: { ...current.brandMarquee, ...cfg },
+      sectionOrder: syncSectionToggle(current.sectionOrder, 'brandMarquee', 'Trusted Brands Marquee', cfg.enabled),
+    }));
   };
 
   const updateFeatureStrip = (cfg: Partial<FeatureStripConfig>) => {
-    saveConfig({ ...config, featureStrip: { ...config.featureStrip, ...cfg } });
+    saveConfig((current) => ({
+      ...current,
+      featureStrip: { ...current.featureStrip, ...cfg },
+      sectionOrder: syncSectionToggle(current.sectionOrder, 'featureStrip', 'Home Benefits Marquee', cfg.enabled),
+    }));
   };
 
   const updateCategorySection = (cfg: Partial<CategorySectionConfig>) => {
-    let updatedSectionOrder = config.sectionOrder;
-    if (cfg.enabled !== undefined) {
-      updatedSectionOrder = config.sectionOrder.map((s) =>
-        s.id === 'categorySection' ? { ...s, enabled: cfg.enabled! } : s
-      );
-    }
-    saveConfig({ ...config, categorySection: { ...config.categorySection, ...cfg }, sectionOrder: updatedSectionOrder });
+    saveConfig((current) => ({
+      ...current,
+      categorySection: { ...current.categorySection, ...cfg },
+      sectionOrder: syncSectionToggle(current.sectionOrder, 'categorySection', 'Shop by Category', cfg.enabled),
+    }));
   };
 
   const updateCategories = (cats: Category[]) => {
-    saveConfig({ ...config, categories: cats });
+    saveConfig((current) => ({ ...current, categories: cats }));
   };
 
   const updatePopularProducts = (cfg: Partial<PopularProductsConfig>) => {
-    let updatedSectionOrder = config.sectionOrder;
-    if (cfg.enabled !== undefined) {
-      updatedSectionOrder = config.sectionOrder.map((s) =>
-        s.id === 'popularProducts' ? { ...s, enabled: cfg.enabled! } : s
-      );
-    }
-    saveConfig({ ...config, popularProducts: { ...config.popularProducts, ...cfg }, sectionOrder: updatedSectionOrder });
+    saveConfig((current) => ({
+      ...current,
+      popularProducts: { ...current.popularProducts, ...cfg },
+      sectionOrder: syncSectionToggle(current.sectionOrder, 'popularProducts', 'Popular Today ⚡', cfg.enabled),
+    }));
   };
+
   const updateSocialBlog = (cfg: Partial<SocialBlogConfig>) => {
-    const next = { ...draftRef.current.socialBlog, ...cfg };
-    const enabled = cfg.enabled ?? next.enabled;
-    const sectionOrder = draftRef.current.sectionOrder.some((s) => s.id === 'socialBlog')
-      ? draftRef.current.sectionOrder.map((s) => s.id === 'socialBlog' ? { ...s, enabled } : s)
-      : [...draftRef.current.sectionOrder, { id: 'socialBlog', name: 'Instagram & Blog Videos', enabled, order: draftRef.current.sectionOrder.length + 1 }];
-    saveConfig({ ...draftRef.current, socialBlog: next, sectionOrder });
+    saveConfig((current) => {
+      const next = { ...current.socialBlog, ...cfg };
+      const enabled = cfg.enabled ?? next.enabled;
+      return {
+        ...current,
+        socialBlog: next,
+        sectionOrder: syncSectionToggle(current.sectionOrder, 'socialBlog', 'Instagram & Blog Videos', enabled),
+      };
+    });
   };
 
   const updateEpicDeals = (cfg: Partial<EpicDealsConfig>) => {
-    saveConfig({ ...config, epicDeals: { ...config.epicDeals, ...cfg } });
+    saveConfig((current) => ({
+      ...current,
+      epicDeals: { ...current.epicDeals, ...cfg },
+      sectionOrder: syncSectionToggle(current.sectionOrder, 'epicDeals', 'Epic Deals All Day', cfg.enabled),
+    }));
   };
 
   const updateFeaturedOffer = (cfg: Partial<FeaturedOfferConfig>) => {
-    const current = draftRef.current;
-    const enabled = cfg.enabled ?? current.featuredOffer.enabled;
-    const sectionOrder = current.sectionOrder.some((section) => section.id === 'featuredOffer')
-      ? current.sectionOrder.map((section) => section.id === 'featuredOffer' ? { ...section, enabled } : section)
-      : [...current.sectionOrder, { id: 'featuredOffer', name: 'Featured Rice Offer', enabled, order: current.sectionOrder.length + 1 }];
-    saveConfig({ ...current, featuredOffer: { ...current.featuredOffer, ...cfg }, sectionOrder });
+    saveConfig((current) => {
+      const enabled = cfg.enabled ?? current.featuredOffer.enabled;
+      return {
+        ...current,
+        featuredOffer: { ...current.featuredOffer, ...cfg },
+        sectionOrder: syncSectionToggle(current.sectionOrder, 'featuredOffer', 'Featured Rice Offer', enabled),
+      };
+    });
   };
 
   const updateFutureArrivals = (cfg: Partial<FutureArrivalsConfig>) => {
-    saveConfig({ ...config, futureArrivals: { ...config.futureArrivals, ...cfg } });
+    saveConfig((current) => ({
+      ...current,
+      futureArrivals: { ...current.futureArrivals, ...cfg },
+      sectionOrder: syncSectionToggle(current.sectionOrder, 'futureArrivals', 'Future Arrivals', cfg.enabled),
+    }));
   };
 
   const updateBottomFeatureStrip = (cfg: Partial<BottomFeatureStripConfig>) => {
-    saveConfig({ ...config, bottomFeatureStrip: { ...config.bottomFeatureStrip, ...cfg } });
+    saveConfig((current) => ({
+      ...current,
+      bottomFeatureStrip: { ...current.bottomFeatureStrip, ...cfg },
+      sectionOrder: syncSectionToggle(current.sectionOrder, 'bottomFeatureStrip', 'Bottom Benefits Strip', cfg.enabled),
+    }));
   };
 
   const updateFooter = (cfg: Partial<FooterConfig>) => {
-    saveConfig({ ...draftRef.current, footer: { ...draftRef.current.footer, ...cfg } });
+    saveConfig((current) => ({ ...current, footer: { ...current.footer, ...cfg } }));
   };
+
   const updateIntroVideo = (cfg: Partial<IntroVideoConfig>) => {
-    saveConfig({ ...draftRef.current, introVideo: { ...draftRef.current.introVideo, ...cfg } });
+    saveConfig((current) => ({ ...current, introVideo: { ...current.introVideo, ...cfg } }));
   };
 
   const updateOffersPage = (cfg: Partial<OffersPageConfig>) => {
-    saveConfig({ ...config, offersPage: { ...config.offersPage, ...cfg } });
+    saveConfig((current) => ({ ...current, offersPage: { ...current.offersPage, ...cfg } }));
   };
 
   const updateShopNowConfig = (cfg: Partial<ShopNowPageConfig>) => {
-    saveConfig({ ...config, shopNowConfig: { ...config.shopNowConfig, ...cfg } });
+    saveConfig((current) => ({ ...current, shopNowConfig: { ...current.shopNowConfig, ...cfg } }));
   };
 
   const updateManufacturer = (cfg: Partial<ManufacturerConfig>) => {
-    const current = config.manufacturer || defaultManufacturerConfig;
-    saveConfig({ ...config, manufacturer: { ...current, ...cfg } });
+    saveConfig((current) => ({ ...current, manufacturer: { ...(current.manufacturer || defaultManufacturerConfig), ...cfg } }));
   };
 
   const updateAboutPage = (cfg: Partial<AboutPageConfig>) => {
-    const current = config.aboutPage || defaultAboutPageConfig;
-    saveConfig({ ...config, aboutPage: { ...current, ...cfg } });
+    saveConfig((current) => ({ ...current, aboutPage: { ...(current.aboutPage || defaultAboutPageConfig), ...cfg } }));
   };
 
   const updateCareersPage = (cfg: Partial<CareersPageConfig>) => {
-    const current = config.careersPage || defaultCareersPageConfig;
-    saveConfig({ ...config, careersPage: { ...current, ...cfg } });
+    saveConfig((current) => ({ ...current, careersPage: { ...(current.careersPage || defaultCareersPageConfig), ...cfg } }));
   };
 
   const updateCartConfig = (cfg: Partial<CartConfig>) => {
-    const current = config.cart || defaultCartConfig;
-    saveConfig({ ...config, cart: { ...current, ...cfg } });
+    saveConfig((current) => ({ ...current, cart: { ...(current.cart || defaultCartConfig), ...cfg } }));
   };
 
   const updateCheckoutPayment = (cfg: Partial<CheckoutPaymentConfig>) => {
-    const current = config.checkoutPayment || defaultCheckoutPaymentConfig;
-    saveConfig({ ...config, checkoutPayment: { ...current, ...cfg } });
+    saveConfig((current) => ({ ...current, checkoutPayment: { ...(current.checkoutPayment || defaultCheckoutPaymentConfig), ...cfg } }));
   };
 
   const updateProducts = (products: Product[]) => {
-    saveConfig({ ...config, products });
+    saveConfig((current) => ({ ...current, products }));
   };
 
   const addProduct = (product: Product) => {
-    saveConfig({ ...config, products: [product, ...config.products] });
+    saveConfig((current) => ({ ...current, products: [product, ...current.products] }));
   };
 
   const editProduct = (product: Product) => {
-    const updated = config.products.map((p) => (p.id === product.id ? product : p));
-    saveConfig({ ...config, products: updated });
+    saveConfig((current) => ({
+      ...current,
+      products: current.products.map((p) => (p.id === product.id ? product : p)),
+    }));
   };
 
   const deleteProduct = (id: string) => {
-    const updated = config.products.filter((p) => p.id !== id);
-    saveConfig({ ...config, products: updated });
+    saveConfig((current) => ({
+      ...current,
+      products: current.products.filter((p) => p.id !== id),
+    }));
   };
 
   const updateOrders = (orders: Order[]) => {
-    saveConfig({ ...config, orders });
+    saveConfig((current) => ({ ...current, orders }));
   };
 
   const updateOrderStatus = (orderId: string, status: Order['status']) => {
-    const updated = config.orders.map((o) => (o.id === orderId ? { ...o, status } : o));
-    saveConfig({ ...config, orders: updated });
+    saveConfig((current) => ({
+      ...current,
+      orders: current.orders.map((o) => (o.id === orderId ? { ...o, status } : o)),
+    }));
   };
 
   const deleteOrder = (orderId: string) => {
-    const updated = config.orders.filter((o) => o.id !== orderId);
-    saveConfig({ ...config, orders: updated });
+    saveConfig((current) => ({
+      ...current,
+      orders: current.orders.filter((o) => o.id !== orderId),
+    }));
   };
 
   const updateUsers = (users: User[]) => {
-    saveConfig({ ...config, users });
+    saveConfig((current) => ({ ...current, users }));
   };
 
   const addMedia = (item: MediaItem) => {
-    saveConfig({ ...config, mediaLibrary: [item, ...config.mediaLibrary] });
+    saveConfig((current) => ({ ...current, mediaLibrary: [item, ...current.mediaLibrary] }));
   };
 
   const deleteMedia = (id: string) => {
-    saveConfig({ ...config, mediaLibrary: config.mediaLibrary.filter((m) => m.id !== id) });
+    saveConfig((current) => ({
+      ...current,
+      mediaLibrary: current.mediaLibrary.filter((m) => m.id !== id),
+    }));
   };
 
   const resetToDefaults = () => {
@@ -802,6 +918,7 @@ export const AdminConfigProvider: React.FC<{ children: React.ReactNode }> = ({ c
         isSaving,
         saveError,
         saveSuccess,
+        connectionStatus,
         isAdminLoggedIn,
         adminLogin,
         adminLogout,

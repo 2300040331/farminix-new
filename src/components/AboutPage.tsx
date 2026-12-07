@@ -82,7 +82,7 @@ export const AboutPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="lg:col-span-5 store-about-product"><img src="/farminix_rice_front.png" alt="Farminix Family Choice Rice 26 Kg" /></div>
+          <div className="lg:col-span-5 store-about-product"><img src={about.heroImage || '/farminix_rice_front.png'} alt="Farminix Family Choice Rice 26 Kg" /></div>
         </section>
 
 

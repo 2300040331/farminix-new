@@ -4,7 +4,7 @@ import { useAdminConfig } from '../context/AdminConfigContext';
 import type { ShopNowPageConfig } from '../types';
 
 export const ShopNowConfigManager: React.FC = () => {
-  const { config, updateShopNowConfig } = useAdminConfig();
+  const { config, updateShopNowConfig, publishConfig, isSaving, saveError } = useAdminConfig();
   const [formData, setFormData] = useState<ShopNowPageConfig>(
     config.shopNowConfig || {
       enabled: true,
@@ -14,14 +14,18 @@ export const ShopNowConfigManager: React.FC = () => {
       itemsPerPage: 12,
     }
   );
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState<'draft' | 'published' | false>(false);
+
+  React.useEffect(() => {
+    if (config.shopNowConfig) setFormData(config.shopNowConfig);
+  }, [config.shopNowConfig]);
 
   const handleUpdateField = (field: keyof ShopNowPageConfig, value: any) => {
     const updated = { ...formData, [field]: value };
     setFormData(updated);
     updateShopNowConfig({ [field]: value });
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2000);
+    setSavedSuccess('draft');
+    setTimeout(() => setSavedSuccess(false), 2500);
   };
 
   const handleNumericTextChange = (field: 'minPriceLimit' | 'maxPriceLimit' | 'itemsPerPage', textVal: string) => {
@@ -32,8 +36,16 @@ export const ShopNowConfigManager: React.FC = () => {
     const updated = { ...formData, [field]: numValue };
     setFormData(updated);
     updateShopNowConfig({ [field]: numValue });
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2000);
+    setSavedSuccess('draft');
+    setTimeout(() => setSavedSuccess(false), 2500);
+  };
+
+  const handlePublish = async () => {
+    updateShopNowConfig(formData);
+    if (await publishConfig()) {
+      setSavedSuccess('published');
+      setTimeout(() => setSavedSuccess(false), 2500);
+    }
   };
 
   return (
@@ -53,7 +65,7 @@ export const ShopNowConfigManager: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <button
             onClick={() => handleUpdateField('enabled', !formData.enabled)}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
@@ -65,14 +77,24 @@ export const ShopNowConfigManager: React.FC = () => {
             {formData.enabled ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
             <span>{formData.enabled ? 'Page Enabled' : 'Page Disabled'}</span>
           </button>
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => void handlePublish()}
+            className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+          >
+            <Check className="w-4 h-4" />
+            <span>{isSaving ? 'Publishing…' : 'Save & Publish'}</span>
+          </button>
           {savedSuccess && (
             <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
               <Check className="w-4 h-4" />
-              <span>Live Saved</span>
+              <span>{savedSuccess === 'published' ? 'Published live' : 'Draft saved'}</span>
             </span>
           )}
         </div>
       </div>
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
       {/* Form Settings */}
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">

@@ -65,9 +65,13 @@ const PRESET_THEMES: { name: string; desc: string; tokens: Partial<ThemeTokens> 
 ];
 
 export const ThemeManager: React.FC = () => {
-  const { config, updateTheme } = useAdminConfig();
+  const { config, updateTheme, publishConfig, isSaving, saveError } = useAdminConfig();
   const [tokens, setTokens] = useState<ThemeTokens>(config.theme);
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState<'draft' | 'published' | false>(false);
+
+  React.useEffect(() => {
+    setTokens(config.theme);
+  }, [config.theme]);
 
   const handleColorChange = (key: keyof ThemeTokens, value: string) => {
     const updated = { ...tokens, [key]: value };
@@ -80,15 +84,23 @@ export const ThemeManager: React.FC = () => {
     const updated = { ...tokens, ...presetTokens };
     setTokens(updated);
     updateTheme(presetTokens);
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2000);
+    setSavedSuccess('draft');
+    setTimeout(() => setSavedSuccess(false), 2500);
   };
 
   const handleResetToDefault = () => {
     setTokens(defaultThemeTokens);
     updateTheme(defaultThemeTokens);
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2000);
+    setSavedSuccess('draft');
+    setTimeout(() => setSavedSuccess(false), 2500);
+  };
+
+  const handlePublish = async () => {
+    updateTheme(tokens);
+    if (await publishConfig()) {
+      setSavedSuccess('published');
+      setTimeout(() => setSavedSuccess(false), 2500);
+    }
   };
 
   const ColorInput: React.FC<{
@@ -140,7 +152,7 @@ export const ThemeManager: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <button
             onClick={handleResetToDefault}
             className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -148,14 +160,24 @@ export const ThemeManager: React.FC = () => {
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset Defaults</span>
           </button>
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => void handlePublish()}
+            className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+          >
+            <Check className="w-4 h-4" />
+            <span>{isSaving ? 'Publishing…' : 'Save & Publish'}</span>
+          </button>
           {savedSuccess && (
             <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
               <Check className="w-4 h-4" />
-              <span>Saved</span>
+              <span>{savedSuccess === 'published' ? 'Published live' : 'Draft updated'}</span>
             </span>
           )}
         </div>
       </div>
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
       {/* Preset Palettes */}
       <div className="admin-panel bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
